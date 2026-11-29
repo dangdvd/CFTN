@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261129a";
+import { initWeekly } from "./weekly.js?v=20261129b";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -246,7 +246,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261129a");
+    be = await import("./backend.js?v=20261129b");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -316,7 +316,7 @@ async function switchProject(id) {
   $("multiBtn").textContent = P.cells ? "Chọn nhiều" : `Chọn nhiều ${U()}`;
   $("pTitle").textContent = P.title; $("pCT").textContent = P.congTrinh; $("pDD").textContent = P.diaDiem;
   document.title = P.name + " – " + P.title;
-  buildMap(); requestAnimationFrame(() => fit(isMobile()));
+  buildMap(); buildTypeFilter(); requestAnimationFrame(() => fit(isMobile()));
   paint(); renderPanel();
   WK.onProject();
   setStatus("Đang tải dữ liệu…");
@@ -413,6 +413,20 @@ const nodes = {};
 const vb = { x: 0, y: 0, w: 1, h: 1 };
 function setVB() { $("map").setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); }
 
+// ---------- Lọc loại cấu kiện (dầm / ô sàn, hố ga / cống…) ----------
+function typeOf(n) { if (isCell(n)) return cellWord(); const g = geoOf(n); return g.u || U(); }
+function buildTypeFilter() {
+  const el = $("typeFlt"), cnt = {};
+  Object.keys(nodes).forEach((n) => { const t = typeOf(n); cnt[t] = (cnt[t] || 0) + 1; });
+  const ts = Object.keys(cnt);
+  el.innerHTML = `<option value="">Mọi loại cấu kiện</option>` + ts.map((t) => `<option value="${esc(t)}">Chỉ ${esc(t)} (${cnt[t]})</option>`).join("");
+  el.value = ""; el.hidden = ts.length < 2; applyTypeFilter();
+}
+function applyTypeFilter() {
+  const ft = $("typeFlt").value;
+  for (const n in nodes) nodes[n].g.classList.toggle("nf", !!ft && typeOf(n) !== ft);
+  if (ft) { let ch = false; [...sel].forEach((n) => { if (typeOf(n) !== ft) { sel.delete(n); ch = true; } }); if (ch) { paint(); renderPanel(); } }
+}
 function buildMap() {
   const svg = $("map");
   svg.innerHTML = "";
@@ -639,6 +653,7 @@ function bindUI() {
   $("clearSel").onclick = () => { sel.clear(); paint(); renderPanel(); };
   $("asof").onchange = paint;
   $("from").onchange = paint;
+  $("typeFlt").onchange = applyTypeFilter;
   $("showDate").onchange = paint;
   $("houseSel").onchange = () => {
     const h = $("houseSel").value, cur = splitName(P ? PROJECTS.find((x) => x.id === P.id).name : "")[1];
@@ -741,7 +756,8 @@ function boxSelect(g, cx, cy) {
   const a = toSvgPt(g.x, g.y), c = toSvgPt(cx, cy), cross = cx < g.x;
   const R = { x0: Math.min(a.x, c.x), x1: Math.max(a.x, c.x), y0: Math.min(a.y, c.y), y1: Math.max(a.y, c.y) };
   const ids = P.geo.map((q) => q.n).concat((P.cells || []).map((q) => q.n));
-  const hit = ids.filter((n) => polysOf(n).some((p) => polyHit(p, R, cross)));
+  const ft = $("typeFlt").value;
+  const hit = ids.filter((n) => (!ft || typeOf(n) === ft) && polysOf(n).some((p) => polyHit(p, R, cross)));
   if (!multi) { multi = true; $("multiBtn").classList.add("on"); }
   hit.forEach((n) => (g.rm ? sel.delete(n) : sel.add(n)));
   paint(); renderPanel();

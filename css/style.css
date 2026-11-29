@@ -267,3 +267,6 @@ table.wk select.addsel:hover{border-color:#1f4e9c}
 .mong.out text{opacity:.45}
 .ink{color:#0b5fa5}
 label.chk{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer}
+
+.mong.nf{opacity:.3;pointer-events:none}
+#typeFlt{max-width:210px}
