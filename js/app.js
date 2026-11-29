@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261127b";
+import { initWeekly } from "./weekly.js?v=20261129a";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -19,6 +19,7 @@ const STEPS = [
   { name: "Đổ bê tông sàn",   color: "#00B050", slot: 4 },
   // Công tác của đoạn cống (cấu kiện có g.s): lưu ở ô 1 (ống không có bê tông lót)
   { name: "Lắp đặt ống",      color: "#0070C0", slot: 1 },
+  { name: "Lắp đặt hố ga",    color: "#00A3A3", slot: 6 },
 ];
 // Tên công tác có thể đặt riêng theo mặt bằng: prj.stepNames = {chỉ số: "tên"}
 const BASE_NAMES = STEPS.map((s) => s.name);
@@ -67,7 +68,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 function todayStr() { const t = new Date(); t.setMinutes(t.getMinutes() - t.getTimezoneOffset()); return t.toISOString().slice(0, 10); }
 function fmt(s) { if (!s) return ""; const p = s.split("-"); return `${p[2]}/${p[1]}/${p[0]}`; }
 function rec(n) { return data[n] || { d: [null, null, null, null, null, null], h: [] }; }
-function norm(a) { const o = []; for (let i = 0; i < 6; i++) o.push(a && a[i] ? a[i] : null); return o; }
+// Mảng ngày: 6 ô chuẩn; khi có công tác dùng ô 6–7 (vd Lắp đặt hố ga) thì mở rộng thành 8 ô
+function norm(a) { const o = []; for (let i = 0; i < 8; i++) o.push(a && a[i] ? a[i] : null); return o[6] || o[7] ? o : o.slice(0, 6); }
+function normW(a) { const o = norm(a); while (o.length < 8) o.push(null); return o; }
 // Ô lấp đất (id "O1", "O2", …): vùng giữa các đà kiềng, chỉ theo dõi công tác Lấp đất.
 // Mặt bằng có ô (prj.cells) thì Lấp đất được tính theo ô, đà kiềng chỉ theo dõi 5 công tác đầu.
 const isCell = (n) => /^O\d+$/.test(n);
@@ -243,7 +246,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261127b");
+    be = await import("./backend.js?v=20261129a");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -899,7 +902,7 @@ function makeEntries(existing, list, makeNew, via) {
     if (JSON.stringify(od) === JSON.stringify(nd)) return;
     const h = (old.h || []).slice();
     const st = stepsFor(P, n), nameAt = (sl) => STEPS[st.find((i) => SLOT(i) === sl) ?? sl].name;
-    for (let i = 0; i < 6; i++) if (od[i] !== nd[i]) h.push({ s: nameAt(i), d: nd[i], by: me.uid, byName: me.name, at: now, via: via || null });
+    for (let i = 0; i < 8; i++) if ((od[i] || null) !== (nd[i] || null)) h.push({ s: nameAt(i), d: nd[i], by: me.uid, byName: me.name, at: now, via: via || null });
     entries.push([n, { d: nd, by: me.uid, byName: me.name, at: now, h: h.slice(-30) }]);
   });
   return entries;

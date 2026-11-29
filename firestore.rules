@@ -58,7 +58,7 @@ service cloud.firestore {
         allow create, update: if editIn(pid)
           && request.resource.data.keys().hasOnly(['d', 'by', 'byName', 'at', 'h', 'src'])
           && request.resource.data.d is list
-          && request.resource.data.d.size() == 6
+          && (request.resource.data.d.size() == 6 || request.resource.data.d.size() == 8)
           && request.resource.data.by == request.auth.uid
           && request.resource.data.h is list
           && request.resource.data.h.size() <= 30;
