@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261129b";
+import { initWeekly } from "./weekly.js?v=20261201a";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -246,7 +246,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261129b");
+    be = await import("./backend.js?v=20261201a");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -316,7 +316,7 @@ async function switchProject(id) {
   $("multiBtn").textContent = P.cells ? "Chọn nhiều" : `Chọn nhiều ${U()}`;
   $("pTitle").textContent = P.title; $("pCT").textContent = P.congTrinh; $("pDD").textContent = P.diaDiem;
   document.title = P.name + " – " + P.title;
-  buildMap(); buildTypeFilter(); requestAnimationFrame(() => fit(isMobile()));
+  buildMap(); buildTypeFilter(); buildDateStep(); requestAnimationFrame(() => fit(isMobile()));
   paint(); renderPanel();
   WK.onProject();
   setStatus("Đang tải dữ liệu…");
@@ -414,6 +414,12 @@ const vb = { x: 0, y: 0, w: 1, h: 1 };
 function setVB() { $("map").setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); }
 
 // ---------- Lọc loại cấu kiện (dầm / ô sàn, hố ga / cống…) ----------
+// Chọn công tác để xem ngày hoàn thành trên mặt bằng
+function buildDateStep() {
+  const el = $("dateStep"), old = el.value;
+  el.innerHTML = `<option value="">Công tác đang tô màu</option>` + prjSteps(P).map((i) => `<option value="${i}">${esc(STEPS[i].name)}</option>`).join("");
+  el.value = [...el.options].some((o) => o.value === old) ? old : "";
+}
 function typeOf(n) { if (isCell(n)) return cellWord(); const g = geoOf(n); return g.u || U(); }
 function buildTypeFilter() {
   const el = $("typeFlt"), cnt = {};
@@ -487,7 +493,8 @@ function doneInRange(n, from, asof) {
   const d = rec(n).d; return stepsFor(P, n).some((i) => { const v = dateOf(d, i); return v && v >= from && (!asof || v <= asof); });
 }
 function paint() {
-  const { asof, from } = range(), showD = $("showDate").checked;
+  const { asof, from } = range(), showD = $("showDate").checked, ds = $("dateStep").value;
+  $("dateStep").hidden = !showD;
   $("map").classList.toggle("showdate", showD);
   for (const n in nodes) {
     const l = level(n, asof), o = nodes[n];
@@ -496,7 +503,12 @@ function paint() {
     if (o.cell) o.r.setAttribute("fill-opacity", l === 0 ? "0.04" : out ? "0.12" : "0.45");
     else o.r.setAttribute("fill-opacity", l === 0 ? "0.55" : out ? "0.18" : "0.72");
     o.g.classList.toggle("out", !!out);
-    if (o.dt) o.dt.textContent = showD && l ? fmtDM(dateOf(rec(n).d, l - 1)) : "";
+    if (o.dt) {
+      let v = "";
+      if (showD && ds === "") v = l ? dateOf(rec(n).d, l - 1) : "";
+      else if (showD) { const s = +ds, x = stepsFor(P, n).includes(s) ? dateOf(rec(n).d, s) : null; v = x && (!asof || x <= asof) ? x : ""; }
+      o.dt.textContent = fmtDM(v);
+    }
     o.g.classList.toggle("sel", sel.has(n));
     o.g.classList.toggle("done", l > 0);
     o.tt.textContent = `${itemName(n)} – ${l === 0 ? (o.cell ? "Chưa lấp đất" : "Chưa thi công") : STEPS[l - 1].name}`;
@@ -655,6 +667,7 @@ function bindUI() {
   $("from").onchange = paint;
   $("typeFlt").onchange = applyTypeFilter;
   $("showDate").onchange = paint;
+  $("dateStep").onchange = paint;
   $("houseSel").onchange = () => {
     const h = $("houseSel").value, cur = splitName(P ? PROJECTS.find((x) => x.id === P.id).name : "")[1];
     const list = plansOf(h);
