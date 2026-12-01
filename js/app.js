@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261201b";
+import { initWeekly } from "./weekly.js?v=20261201c";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -246,7 +246,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261201b");
+    be = await import("./backend.js?v=20261201c");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -1041,22 +1041,38 @@ function loadScript(url, globalName) {
 }
 
 // Vẽ ảnh nền mặt bằng tại (ox, oy) với tỉ lệ s; colored = tô màu tiến độ các cấu kiện
+// Tuỳ chọn xuất theo màn hình: hiện ngày, chỉ 1 công tác (lấy lúc bấm xuất)
+let EXO = { showD: false, one: null };
+const exportOpts = () => ({ showD: $("showDate").checked, one: $("showDate").checked && $("dateStep").value !== "" ? +$("dateStep").value : null });
+function exLevel(prj, map, n, asof) {
+  const one = EXO.one;
+  if (one === null || !prjSteps(prj).includes(one)) return levelIn(prj, map, n, asof);
+  const x = stepsFor(prj, n).includes(one) ? dateOf((map[n] || {}).d, one) : null;
+  return x && (!asof || x <= asof) ? one + 1 : 0;
+}
+function exDate(c, prj, map, n, l, x, y, fs) {
+  if (!EXO.showD || !l) return;
+  const v = dateOf((map[n] || {}).d, l - 1); if (!v) return;
+  c.save(); c.globalAlpha = 1; c.fillStyle = "#7a1010"; c.font = `bold ${fs}px Arial`; c.textAlign = "center"; c.textBaseline = "middle";
+  c.fillText(fmtDM(v), x, y); c.restore();
+}
 async function drawPlanOn(c, prj, map, asof, ox, oy, s, colored) {
   const img = new Image(); img.src = prj.image; await img.decode();
   c.drawImage(img, ox, oy, prj.width * s, prj.height * s);
   if (!colored) return;
   const X = (v) => ox + v * s, Y = (v) => oy + v * s;
   (prj.cells || []).forEach(({ n, t: label, r: rings, l: lb, f }) => {
-    const l = levelIn(prj, map, n, asof);
+    const l = exLevel(prj, map, n, asof);
     c.beginPath();
     rings.forEach((p) => { c.moveTo(X(p[0]), Y(p[1])); for (let i = 2; i < p.length; i += 2) c.lineTo(X(p[i]), Y(p[i + 1])); c.closePath(); });
     if (l) { c.globalAlpha = 0.45; c.fillStyle = colorOf(l); c.fill("evenodd"); }
     c.globalAlpha = 0.7; c.strokeStyle = "#7030A0"; c.lineWidth = 2; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]);
     c.globalAlpha = 0.75; c.fillStyle = "#4a1d6e"; c.font = `${Math.max(14, f * s * 0.8)}px Arial`; c.textAlign = "center"; c.textBaseline = "middle";
     c.fillText("O" + label, X(lb[0]), Y(lb[1])); c.globalAlpha = 1;
+    exDate(c, prj, map, n, l, X(lb[0]), Y(lb[1]) + Math.max(14, f * s * 0.8) * 1.05, Math.max(12, f * s * 0.7));
   });
   prj.geo.forEach(({ n, t: lbl, p, l: lb, a, f }) => {
-    const l = levelIn(prj, map, n, asof);
+    const l = exLevel(prj, map, n, asof);
     c.beginPath(); c.moveTo(X(p[0]), Y(p[1]));
     for (let i = 2; i < p.length; i += 2) c.lineTo(X(p[i]), Y(p[i + 1]));
     c.closePath();
@@ -1064,7 +1080,9 @@ async function drawPlanOn(c, prj, map, asof, ox, oy, s, colored) {
     c.globalAlpha = 0.6; c.strokeStyle = "#334155"; c.lineWidth = 1.5; c.stroke();
     c.globalAlpha = 1; c.fillStyle = "#0f172a";
     c.font = `bold ${Math.max(14, f * s)}px Arial`; c.textAlign = "center"; c.textBaseline = "middle";
-    c.save(); c.translate(X(lb[0]), Y(lb[1])); if (a) c.rotate((a * Math.PI) / 180); c.fillText(lbl || n, 0, 0); c.restore();
+    c.save(); c.translate(X(lb[0]), Y(lb[1])); if (a) c.rotate((a * Math.PI) / 180); c.fillText(lbl || n, 0, 0);
+    if (EXO.showD && l) { const v = dateOf((map[n] || {}).d, l - 1); if (v) { c.fillStyle = "#7a1010"; c.font = `bold ${Math.max(12, f * s * 0.85)}px Arial`; c.fillText(fmtDM(v), 0, Math.max(14, f * s) * 1.05); } }
+    c.restore();
   });
   c.globalAlpha = 1;
 }
@@ -1099,6 +1117,7 @@ async function renderPlanCanvasInner(prj, map, asof) {
   c.font = "34px Arial"; c.textAlign = "left";
   c.fillText(`Công trình: ${prj.congTrinh}`, 40, 130); c.fillText(`Địa điểm: ${prj.diaDiem}`, 40, 172);
   c.textAlign = "right"; c.font = "bold 38px Arial"; c.fillText(`Ngày: ${fmt(asof)}`, W - 40, 130);
+  if (EXO.one !== null && prjSteps(prj).includes(EXO.one)) { c.fillStyle = STEPS[EXO.one].color === "#FFC000" ? "#9a7400" : STEPS[EXO.one].color; c.fillText(`Công tác: ${STEPS[EXO.one].name}`, W - 40, 172); c.fillStyle = "#111"; }
   const total = prj.geo.length;
   const pct = (i) => { const p = tot[i] ? Math.round((cnt[i] / tot[i]) * 100) : 0; return isCellStep(prj, i) ? `${cnt[i]}/${tot[i]} ô (${p}%)` : `${cnt[i]} (${p}%)`; };
   const totalTxt = prj.cells ? `${total} ${U(prj)} · ${prj.cells.length} ô` : String(total);
@@ -1159,14 +1178,16 @@ async function renderPlanCanvasInner(prj, map, asof) {
 
 async function exportPng() {
   try {
+    EXO = exportOpts();
     const asof = $("asof").value, cv = await renderPlanCanvas(P, data, asof);
+    EXO = { showD: false, one: null };
     const a = document.createElement("a"); a.download = `MatBang_${P.excelSheet}_${asof}.png`; a.href = cv.toDataURL("image/png"); a.click();
   } catch (e) { setStatus("Xuất ảnh lỗi: " + e.message, "warn"); }
 }
 
 async function exportPdf(all) {
   closePdfMenu();
-  const asof = $("asof").value;
+  const asof = $("asof").value; EXO = exportOpts();
   try {
     setStatus("Đang tạo PDF…");
     const lib = await loadScript(JSPDF_URL, "jspdf");
@@ -1187,6 +1208,7 @@ async function exportPdf(all) {
     doc.save(all ? `TienDo_TatCa_${asof}.pdf` : `MatBang_${P.excelSheet}_${asof}.pdf`);
     setStatus(online ? "Trực tuyến" : "Đã xuất PDF", "ok");
   } catch (e) { setStatus("Xuất PDF lỗi: " + (e.code === "permission-denied" ? "không có quyền đọc" : e.message), "warn"); }
+  EXO = { showD: false, one: null };
 }
 function openPdfMenu(e) {
   e.stopPropagation();
