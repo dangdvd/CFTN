@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261201a";
+import { initWeekly } from "./weekly.js?v=20261201b";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -246,7 +246,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261201a");
+    be = await import("./backend.js?v=20261201b");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -496,9 +496,12 @@ function paint() {
   const { asof, from } = range(), showD = $("showDate").checked, ds = $("dateStep").value;
   $("dateStep").hidden = !showD;
   $("map").classList.toggle("showdate", showD);
+  const one = showD && ds !== "" ? +ds : null; // chế độ xem 1 công tác: chỉ tô cấu kiện đã xong công tác đó
   for (const n in nodes) {
-    const l = level(n, asof), o = nodes[n];
-    const out = from && !doneInRange(n, from, asof); // không có sản lượng trong kỳ → làm mờ
+    const o = nodes[n];
+    let l = level(n, asof), x1 = null;
+    if (one !== null) { x1 = stepsFor(P, n).includes(one) ? dateOf(rec(n).d, one) : null; if (x1 && asof && x1 > asof) x1 = null; l = x1 ? one + 1 : 0; }
+    const out = from && (one !== null ? !(x1 && x1 >= from) : !doneInRange(n, from, asof)); // không có sản lượng trong kỳ → làm mờ
     o.r.setAttribute("fill", colorOf(l));
     if (o.cell) o.r.setAttribute("fill-opacity", l === 0 ? "0.04" : out ? "0.12" : "0.45");
     else o.r.setAttribute("fill-opacity", l === 0 ? "0.55" : out ? "0.18" : "0.72");
