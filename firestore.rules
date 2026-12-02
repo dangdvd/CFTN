@@ -52,6 +52,18 @@ service cloud.firestore {
       allow read: if viewIn(pid);
       allow write: if adminIn(pid);
 
+      // Nghiệm thu: biên bản và ảnh nghiệm thu
+      match /nt/{rid} {
+        allow read: if viewIn(pid);
+        allow create: if editIn(pid) && request.resource.data.by == request.auth.uid;
+        allow delete: if adminIn(pid) || (editIn(pid) && resource.data.by == request.auth.uid);
+      }
+      match /ntimg/{iid} {
+        allow read: if viewIn(pid);
+        allow create: if editIn(pid) && request.resource.data.by == request.auth.uid;
+        allow delete: if adminIn(pid) || (editIn(pid) && resource.data.by == request.auth.uid);
+      }
+
       match /mong/{mid} {
         allow read: if viewIn(pid);
         allow delete: if adminIn(pid);

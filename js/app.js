@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261201c";
+import { initWeekly } from "./weekly.js?v=20261202a";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -246,7 +246,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261201c");
+    be = await import("./backend.js?v=20261202a");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -318,7 +318,7 @@ async function switchProject(id) {
   document.title = P.name + " – " + P.title;
   buildMap(); buildTypeFilter(); buildDateStep(); requestAnimationFrame(() => fit(isMobile()));
   paint(); renderPanel();
-  WK.onProject();
+  WK.onProject(); accWatch();
   setStatus("Đang tải dữ liệu…");
   const timer = setTimeout(() => setStatus("Chưa kết nối được dữ liệu – đang thử lại…", "warn"), 10000);
   const pid = P.id;
@@ -501,6 +501,7 @@ function paint() {
     const o = nodes[n];
     let l = level(n, asof), x1 = null;
     if (one !== null) { x1 = stepsFor(P, n).includes(one) ? dateOf(rec(n).d, one) : null; if (x1 && asof && x1 > asof) x1 = null; l = x1 ? one + 1 : 0; }
+    if (ACC.on) { paintAcc(n, o); continue; }
     const out = from && (one !== null ? !(x1 && x1 >= from) : !doneInRange(n, from, asof)); // không có sản lượng trong kỳ → làm mờ
     o.r.setAttribute("fill", colorOf(l));
     if (o.cell) o.r.setAttribute("fill-opacity", l === 0 ? "0.04" : out ? "0.12" : "0.45");
@@ -680,7 +681,13 @@ function bindUI() {
   $("kindSel").onchange = () => switchProject($("kindSel").value);
   window.addEventListener("hashchange", () => { const id = currentHashId(); if (me && role && (!P || P.id !== id)) switchProject(id); });
   $("today").onclick = () => { $("asof").value = todayStr(); paint(); };
-  document.querySelectorAll(".viewtabs button").forEach((b) => (b.onclick = () => WK.setActive(b.dataset.view === "week")));
+  document.querySelectorAll(".viewtabs button").forEach((b) => (b.onclick = () => {
+    const v = b.dataset.view;
+    if (v !== "acc") setAcc(false);
+    WK.setActive(v === "week");
+    if (v === "acc") setAcc(true);
+    document.querySelectorAll(".viewtabs button").forEach((x) => x.classList.toggle("on", x.dataset.view === v));
+  }));
   WK.bind();
   $("logoutBtn").onclick = () => be.signOut();
   $("usersBtn").onclick = openUsers;
@@ -797,6 +804,7 @@ function setSheet(open) { $("aside").classList.toggle("open", !!open); updateHan
 function updateHandle() {
   const t = $("handleText"); if (!t || !P) return;
   if (WK.active) { t.textContent = WK.handleText(); return; }
+  if (ACC.on && sel.size === 0) { const st = accStats(); t.textContent = `Nghiệm thu ${STEPS[ACC.step] ? STEPS[ACC.step].name : ""}: ${st.ok}/${st.tot} · chờ ${st.wait}`; return; }
   if (sel.size === 1 && !multi) {
     const n = [...sel][0], l = level(n, $("asof").value);
     t.textContent = `${itemName(n)} – ${l === 0 ? (isCell(n) ? "Chưa lấp đất" : "Chưa thi công") : STEPS[l - 1].name}`;
@@ -819,6 +827,7 @@ function clickMong(n) {
 
 // ---------- Bảng bên phải ----------
 function renderPanel() {
+  if (ACC.on) { renderAcc(); updateHandle(); return; }
   _renderPanel(); updateHandle();
   if (lastMsg && Date.now() - lastMsg.t < 5000) { const m = $("msg"); if (m) { m.textContent = lastMsg.text; m.style.color = lastMsg.ok ? "#05603a" : "#b42318"; } }
 }
@@ -1299,6 +1308,206 @@ async function addUser(e) {
     if (r === "none") openRows.add(email);
     $("usersMsg").textContent = `Đã thêm ${email} (${RSEL[r]}${r === "none" ? " – hãy chọn quyền theo từng nhà bên dưới" : " – tất cả nhà"}).`; $("addUser").reset();
   } catch (err) { $("usersMsg").textContent = "Lỗi: " + (err.code || err.message); }
+}
+
+
+// ===================== Tab Nghiệm thu =====================
+// Mỗi biên bản: 1 công tác, nhiều cấu kiện, ngày nghiệm thu, số biên bản, thành phần, ghi chú, ảnh.
+const ACC = { on: false, step: null, list: [], unsub: null, pid: null, files: [] };
+const ACC_OK = "#16a34a", ACC_WAIT = "#f59e0b", MAX_PHOTOS = 12;
+function setAcc(on) {
+  if (on === ACC.on) return;
+  ACC.on = on; $("app").classList.toggle("acc", on);
+  sel.clear(); multi = false; setBox(false); $("multiBtn").classList.remove("on");
+  if (!on) $("map").classList.toggle("showdate", $("showDate").checked);
+  accWatch(); paint(); renderPanel();
+}
+function accWatch() {
+  if (!P) return;
+  const ps = prjSteps(P);
+  if (ACC.step === null || !ps.includes(ACC.step)) ACC.step = ps.includes(4) ? 4 : ps[Math.max(0, ps.length - 2)];
+  if (!ACC.on) { if (ACC.unsub) { ACC.unsub(); ACC.unsub = null; } ACC.pid = null; return; }
+  if (ACC.pid === P.id && ACC.unsub) return;
+  if (ACC.unsub) ACC.unsub();
+  ACC.list = []; ACC.pid = P.id; const pid = P.id;
+  ACC.unsub = be.watchNT(pid, (L) => {
+    if (!P || P.id !== pid) return;
+    ACC.list = L.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.at || "").localeCompare(a.at || ""));
+    if (ACC.on) { paint(); renderPanel(); }
+  }, (err) => setStatus("Lỗi dữ liệu nghiệm thu: " + (err.code || err.message), "warn"));
+}
+// Ngày nghiệm thu (mới nhất) của cấu kiện n cho công tác s
+function accDate(n, s) {
+  let d = null;
+  for (const r of ACC.list) if (r.s === s && r.items && r.items.includes(n) && (!d || r.date > d)) d = r.date;
+  return d;
+}
+function accStatus(n, s) {
+  if (!stepsFor(P, n).includes(s)) return "na";
+  if (accDate(n, s)) return "ok";
+  return dateOf(rec(n).d, s) ? "wait" : "none";
+}
+function accStats() {
+  const st = { ok: 0, wait: 0, none: 0, tot: 0 };
+  Object.keys(nodes).forEach((n) => { const a = accStatus(n, ACC.step); if (a === "na") return; st.tot++; st[a]++; });
+  return st;
+}
+function paintAcc(n, o) {
+  const a = accStatus(n, ACC.step), d = a === "ok" ? accDate(n, ACC.step) : null;
+  o.r.setAttribute("fill", a === "ok" ? ACC_OK : a === "wait" ? ACC_WAIT : "#FFFFFF");
+  o.r.setAttribute("fill-opacity", a === "ok" || a === "wait" ? (o.cell ? "0.5" : "0.75") : o.cell ? "0.04" : a === "na" ? "0.15" : "0.55");
+  o.g.classList.remove("out");
+  o.g.classList.toggle("sel", sel.has(n));
+  o.g.classList.toggle("done", a === "ok");
+  if (o.dt) o.dt.textContent = d ? fmtDM(d) : "";
+  $("map").classList.add("showdate");
+  o.tt.textContent = `${itemName(n)} – ${STEPS[ACC.step].name}: ` + (a === "ok" ? `đã nghiệm thu ${fmt(d)}` : a === "wait" ? `đã thi công ${fmt(dateOf(rec(n).d, ACC.step))}, chờ nghiệm thu` : a === "na" ? "không áp dụng" : "chưa thi công");
+}
+const canDelNT = (r) => isAdmin() || (canEdit() && me && r.by === me.uid);
+function ntCard(r, showItems) {
+  const items = (r.items || []).map((n) => shortLabel(n)).join(", ");
+  return `<div class="ntcard">
+    <div class="nthead"><span><b>${esc(STEPS[r.s] ? STEPS[r.s].name : "?")}</b> · ${fmt(r.date)}${r.no ? ` · BB <b>${esc(r.no)}</b>` : ""}</span>
+      ${canDelNT(r) ? `<button class="x ntdel" data-rid="${esc(r.id)}" title="Xoá biên bản">×</button>` : ""}</div>
+    ${showItems ? `<div class="small"><a href="#" class="ntsel" data-rid="${esc(r.id)}" title="Chọn các cấu kiện này trên mặt bằng">${(r.items || []).length} ${U()}</a>: ${esc(items.length > 160 ? items.slice(0, 160) + "…" : items)}</div>` : ""}
+    ${r.ins ? `<div class="small">Thành phần: ${esc(r.ins)}</div>` : ""}
+    ${r.note ? `<div class="small">Ghi chú: ${esc(r.note)}</div>` : ""}
+    ${(r.photos || []).length ? `<div class="ntthumbs">${r.photos.map((ph) => `<img src="${ph.t}" data-img="${esc(ph.id)}" title="Bấm để xem ảnh lớn">`).join("")}</div>` : ""}
+    <div class="muted small">Nhập bởi ${esc(r.byName || "")} · ${r.at ? new Date(r.at).toLocaleString("vi-VN") : ""}</div>
+  </div>`;
+}
+function renderAcc() {
+  const panel = $("panel"), s = ACC.step, st = accStats(), list = [...sel];
+  let h = `<h2>Nghiệm thu</h2>
+    <label class="ntrow"><span>Công tác</span><select id="ntStep">${prjSteps(P).map((i) => `<option value="${i}"${i === s ? " selected" : ""}>${esc(STEPS[i].name)}</option>`).join("")}</select></label>
+    <div class="ntlegend">
+      <span><i style="background:${ACC_OK}"></i>Đã nghiệm thu <b>${st.ok}</b></span>
+      <span><i style="background:${ACC_WAIT}"></i>Đã thi công, chờ nghiệm thu <b>${st.wait}</b></span>
+      <span><i style="background:#fff"></i>Chưa thi công <b>${st.none}</b></span>
+    </div>
+    <div class="ntbar"><i style="width:${st.tot ? (st.ok / st.tot) * 100 : 0}%;background:${ACC_OK}"></i></div>
+    <div class="muted small" style="margin:3px 0 10px">Đã nghiệm thu ${st.ok}/${st.tot} (${st.tot ? Math.round((st.ok / st.tot) * 100) : 0}%)</div>`;
+  if (list.length) {
+    const ok = list.filter((n) => stepsFor(P, n).includes(s));
+    const notDone = ok.filter((n) => !dateOf(rec(n).d, s)), already = ok.filter((n) => accDate(n, s));
+    h += `<h3 class="nth">Đang chọn ${list.length} cấu kiện</h3><div class="small chips">${list.slice(0, 60).map((n) => `<span class="chip">${esc(shortLabel(n))}</span>`).join("")}${list.length > 60 ? " …" : ""}</div>`;
+    if (ok.length < list.length) h += `<div class="note">${list.length - ok.length} cấu kiện không có công tác ${esc(STEPS[s].name)} sẽ được bỏ qua.</div>`;
+    if (notDone.length) h += `<div class="note">${notDone.length} cấu kiện chưa có ngày hoàn thành ${esc(STEPS[s].name)}: ${esc(notDone.slice(0, 12).map((n) => shortLabel(n)).join(", "))}${notDone.length > 12 ? "…" : ""}.</div>`;
+    if (already.length) h += `<div class="note info">${already.length} cấu kiện đã có biên bản nghiệm thu ${esc(STEPS[s].name)}; lưu tiếp sẽ thêm biên bản mới.</div>`;
+    if (canEdit() && ok.length) {
+      h += `<form id="ntForm" class="ntform">
+        <label class="ntrow"><span>Ngày nghiệm thu</span><input type="date" id="ntDate" value="${todayStr()}" required></label>
+        <label class="ntrow"><span>Số biên bản</span><input type="text" id="ntNo" placeholder="VD: 15/BBNT-NSP"></label>
+        <label class="ntrow"><span>Thành phần nghiệm thu</span><input type="text" id="ntIns" placeholder="TVGS, chỉ huy trưởng…"></label>
+        <label class="ntrow"><span>Ghi chú</span><textarea id="ntNote" rows="2"></textarea></label>
+        <label class="ntrow"><span>Ảnh nghiệm thu (tối đa ${MAX_PHOTOS} ảnh)</span><input type="file" id="ntFiles" accept="image/*" multiple></label>
+        <div id="ntPrev" class="ntthumbs"></div>
+        <button type="submit" class="primary" id="ntSave">Lưu nghiệm thu ${esc(STEPS[s].name)} cho ${ok.length} cấu kiện</button>
+      </form>`;
+    }
+    const recs = ACC.list.filter((r) => (r.items || []).some((n) => sel.has(n)));
+    h += `<h3 class="nth">Biên bản liên quan (${recs.length})</h3>` + (recs.length ? recs.slice(0, 40).map((r) => ntCard(r, true)).join("") : `<div class="muted small">Chưa có biên bản nào.</div>`);
+  } else {
+    const recs = ACC.list.filter((r) => r.s === s);
+    h += `<div class="empty">Bấm vào cấu kiện (hoặc dùng <b>Chọn nhiều</b> / <b>Quét chọn</b>) để chọn cấu kiện cần nghiệm thu${canEdit() ? ", rồi nhập ngày nghiệm thu, số biên bản và đính kèm ảnh" : " và xem biên bản, ảnh nghiệm thu"}.</div>
+      <h3 class="nth">Biên bản ${esc(STEPS[s].name)} (${recs.length})</h3>` +
+      (recs.length ? recs.slice(0, 50).map((r) => ntCard(r, true)).join("") : `<div class="muted small">Chưa có biên bản nào.</div>`) +
+      `<div style="margin-top:10px"><button id="ntExp">⬇ Xuất danh sách nghiệm thu (Excel)</button></div>`;
+  }
+  h += `<div class="msg" id="msg"></div>`;
+  panel.innerHTML = h;
+  if (lastMsg && Date.now() - lastMsg.t < 5000) msg(lastMsg.text, lastMsg.ok);
+  $("ntStep").onchange = (e) => { ACC.step = +e.target.value; paint(); renderPanel(); };
+  panel.querySelectorAll(".ntthumbs img[data-img]").forEach((im) => (im.onclick = () => showNTImg(im.dataset.img)));
+  panel.querySelectorAll(".ntdel").forEach((b) => (b.onclick = () => delNTRec(b.dataset.rid)));
+  panel.querySelectorAll(".ntsel").forEach((a) => (a.onclick = (e) => {
+    e.preventDefault(); const r = ACC.list.find((x) => x.id === a.dataset.rid); if (!r) return;
+    sel.clear(); r.items.forEach((n) => nodes[n] && sel.add(n)); multi = sel.size > 1; $("multiBtn").classList.toggle("on", multi); paint(); renderPanel();
+  }));
+  if ($("ntExp")) $("ntExp").onclick = exportNT;
+  if ($("ntFiles")) {
+    ACC.files = [];
+    $("ntFiles").onchange = async (e) => {
+      const fs = [...e.target.files].slice(0, MAX_PHOTOS);
+      if (e.target.files.length > MAX_PHOTOS) msg(`Mỗi biên bản tối đa ${MAX_PHOTOS} ảnh – chỉ lấy ${MAX_PHOTOS} ảnh đầu.`);
+      $("ntPrev").innerHTML = `<span class="muted small">Đang xử lý ảnh…</span>`;
+      ACC.files = [];
+      for (const f of fs) { try { ACC.files.push(await shrinkImage(f)); } catch (err) { msg("Không đọc được ảnh " + f.name); } }
+      $("ntPrev").innerHTML = ACC.files.map((x) => `<img src="${x.t}">`).join("");
+    };
+    $("ntForm").onsubmit = (e) => { e.preventDefault(); saveNT(); };
+  }
+}
+// Thu nhỏ ảnh: ảnh lớn ≤1600 px, JPEG, < ~800 KB (giới hạn 1 MB/tài liệu Firestore); ảnh nhỏ 160 px
+function loadImg(file) {
+  return new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = bad; im.src = URL.createObjectURL(file); });
+}
+function drawScaled(im, max, q) {
+  const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+  const c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", q);
+}
+async function shrinkImage(file) {
+  const im = await loadImg(file);
+  let max = 1600, q = 0.72, d = drawScaled(im, max, q);
+  while (d.length > 800000 && max > 600) { max = Math.round(max * 0.8); q = Math.max(0.5, q - 0.05); d = drawScaled(im, max, q); }
+  return { d, t: drawScaled(im, 160, 0.6), name: file.name };
+}
+async function saveNT() {
+  const s = ACC.step, items = [...sel].filter((n) => stepsFor(P, n).includes(s));
+  const date = $("ntDate").value; if (!date) { msg("Chọn ngày nghiệm thu."); return; }
+  const btn = $("ntSave"); btn.disabled = true; const pid = P.id;
+  try {
+    const now = new Date().toISOString(), photos = [];
+    for (let i = 0; i < ACC.files.length; i++) {
+      btn.textContent = `Đang tải ảnh ${i + 1}/${ACC.files.length}…`;
+      const id = await be.addNTImg(pid, { d: ACC.files[i].d, by: me.uid, at: now });
+      photos.push({ id, t: ACC.files[i].t });
+    }
+    btn.textContent = "Đang lưu…";
+    await be.addNT(pid, { s, items, date, no: $("ntNo").value.trim(), ins: $("ntIns").value.trim(), note: $("ntNote").value.trim(), photos, by: me.uid, byName: me.name || "", at: now });
+    ACC.files = []; sel.clear(); multi = false; $("multiBtn").classList.remove("on");
+    msg(`Đã lưu nghiệm thu ${STEPS[s].name} cho ${items.length} cấu kiện${photos.length ? `, ${photos.length} ảnh` : ""}.`, true);
+    paint(); renderPanel();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Lưu lại";
+    msg("Lưu lỗi: " + (e.code === "permission-denied" ? "không có quyền (kiểm tra Firestore Rules)" : e.message));
+  }
+}
+async function delNTRec(rid) {
+  const r = ACC.list.find((x) => x.id === rid); if (!r) return;
+  if (!confirm(`Xoá biên bản nghiệm thu ${STEPS[r.s].name} ngày ${fmt(r.date)} (${(r.items || []).length} cấu kiện, ${(r.photos || []).length} ảnh)? Không khôi phục được.`)) return;
+  try {
+    for (const ph of r.photos || []) { try { await be.delNTImg(P.id, ph.id); } catch (e) {} }
+    await be.delNT(P.id, rid); msg("Đã xoá biên bản.", true);
+  } catch (e) { msg("Xoá lỗi: " + (e.code || e.message)); }
+}
+async function showNTImg(id) {
+  let dlg = $("ntImgDlg");
+  if (!dlg) {
+    dlg = document.createElement("div"); dlg.id = "ntImgDlg"; dlg.className = "ntimgdlg";
+    dlg.innerHTML = `<div class="ntimgbox"><img id="ntImgBig"><div class="ntimgbar"><a id="ntImgDl" download="nghiem-thu.jpg">⬇ Tải ảnh</a><button id="ntImgClose">Đóng</button></div></div>`;
+    document.body.appendChild(dlg);
+    dlg.onclick = (e) => { if (e.target === dlg || e.target.id === "ntImgClose") dlg.hidden = true; };
+  }
+  dlg.hidden = false; $("ntImgBig").removeAttribute("src"); $("ntImgBig").alt = "Đang tải…";
+  try {
+    const x = await be.getNTImg(P.id, id);
+    if (!x) { $("ntImgBig").alt = "Không tìm thấy ảnh"; return; }
+    $("ntImgBig").src = x.d; $("ntImgDl").href = x.d; $("ntImgDl").download = `NT_${P.id}_${id}.jpg`;
+  } catch (e) { $("ntImgBig").alt = "Lỗi tải ảnh: " + (e.code || e.message); }
+}
+async function exportNT() {
+  try {
+    const X = await loadScript(XLSX_URL, "XLSX");
+    const aoa = [[`DANH SÁCH NGHIỆM THU – ${P.name.toLocaleUpperCase("vi")}`], [], ["STT", "Ngày nghiệm thu", "Công tác", "Số biên bản", "Số cấu kiện", "Cấu kiện", "Thành phần", "Ghi chú", "Số ảnh", "Người nhập", "Thời gian nhập"]];
+    ACC.list.slice().sort((a, b) => (a.date || "").localeCompare(b.date || "")).forEach((r, i) =>
+      aoa.push([i + 1, fmt(r.date), STEPS[r.s] ? STEPS[r.s].name : "", r.no || "", (r.items || []).length, (r.items || []).map((n) => shortLabel(n)).join(", "), r.ins || "", r.note || "", (r.photos || []).length, r.byName || "", r.at ? new Date(r.at).toLocaleString("vi-VN") : ""]));
+    const ws = X.utils.aoa_to_sheet(aoa); ws["!cols"] = [{ wch: 5 }, { wch: 13 }, { wch: 18 }, { wch: 16 }, { wch: 9 }, { wch: 60 }, { wch: 24 }, { wch: 30 }, { wch: 7 }, { wch: 18 }, { wch: 20 }];
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "NghiemThu");
+    X.writeFile(wb, `NghiemThu_${P.id}_${todayStr()}.xlsx`);
+  } catch (e) { msg("Xuất Excel lỗi: " + e.message); }
 }
 
 // ===================== Tab Kế hoạch – Báo cáo tuần =====================

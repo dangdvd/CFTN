@@ -270,3 +270,25 @@ label.chk{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;curs
 
 .mong.nf{opacity:.3;pointer-events:none}
 #typeFlt{max-width:210px}
+
+/* ---- Tab Nghiệm thu ---- */
+#app.acc .noacc{display:none!important}
+.ntrow{display:flex;flex-direction:column;gap:3px;margin:6px 0;font-size:13px}
+.ntrow>span{color:var(--mute);font-size:12px}
+.ntrow input,.ntrow select,.ntrow textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;width:100%;box-sizing:border-box}
+.ntlegend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin:8px 0 4px}
+.ntlegend i{display:inline-block;width:14px;height:14px;border:1px solid #999;border-radius:3px;margin-right:5px;vertical-align:-2px}
+.ntbar{height:8px;background:#eef1f5;border-radius:4px;overflow:hidden}.ntbar i{display:block;height:100%}
+h3.nth{font-size:13px;margin:14px 0 6px;color:#1f3b63}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chip{background:#eef2ff;border-radius:10px;padding:1px 8px}
+.ntform{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:#fafcff}
+.ntform button.primary{width:100%;margin-top:6px}
+.ntcard{border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:6px 0;font-size:13px;background:#fff}
+.ntcard .nthead{display:flex;align-items:center;gap:4px}.ntcard .nthead .x{margin-left:auto}
+.ntthumbs{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0}
+.ntthumbs img{width:64px;height:64px;object-fit:cover;border-radius:5px;border:1px solid var(--line);cursor:zoom-in}
+.ntimgdlg{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1000;display:flex;align-items:center;justify-content:center}
+.ntimgdlg[hidden]{display:none}
+.ntimgbox{max-width:96vw;max-height:94vh;display:flex;flex-direction:column;align-items:center;gap:8px}
+.ntimgbox img{max-width:96vw;max-height:84vh;background:#fff;border-radius:6px;min-width:120px;min-height:60px}
+.ntimgbar{display:flex;gap:10px}.ntimgbar a,.ntimgbar button{background:#fff;color:#111;padding:6px 14px;border-radius:6px;text-decoration:none;border:0;cursor:pointer}

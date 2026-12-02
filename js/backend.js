@@ -125,3 +125,29 @@ export async function saveMongMany(projectId, entries) {
     await b.commit();
   }
 }
+
+// ---------- Nghiệm thu ----------
+// projects/{id}/nt/{rid}: biên bản nghiệm thu {s, items[], date, no, ins, note, photos:[{id,t}], by, byName, at}
+// projects/{id}/ntimg/{iid}: ảnh đầy đủ {d: dataURL JPEG, by, at} (lưu thẳng trong Firestore, không cần Storage)
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+export function watchNT(projectId, cb, err) {
+  return F.onSnapshot(F.collection(db, "projects", projectId, "nt"), (snap) => {
+    cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  }, err);
+}
+export async function getNTAll(projectId) {
+  const snap = await F.getDocs(F.collection(db, "projects", projectId, "nt"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+export async function addNT(projectId, data) {
+  const id = newId(); await F.setDoc(F.doc(db, "projects", projectId, "nt", id), data); return id;
+}
+export function delNT(projectId, id) { return F.deleteDoc(F.doc(db, "projects", projectId, "nt", id)); }
+export async function addNTImg(projectId, data) {
+  const id = newId(); await F.setDoc(F.doc(db, "projects", projectId, "ntimg", id), data); return id;
+}
+export async function getNTImg(projectId, id) {
+  const s = await F.getDoc(F.doc(db, "projects", projectId, "ntimg", id));
+  return s.exists() ? s.data() : null;
+}
+export function delNTImg(projectId, id) { return F.deleteDoc(F.doc(db, "projects", projectId, "ntimg", id)); }
