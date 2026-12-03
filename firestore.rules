@@ -56,6 +56,8 @@ service cloud.firestore {
       match /nt/{rid} {
         allow read: if viewIn(pid);
         allow create: if editIn(pid) && request.resource.data.by == request.auth.uid;
+        allow update: if (adminIn(pid) || (editIn(pid) && resource.data.by == request.auth.uid))
+                      && request.resource.data.by == resource.data.by && request.resource.data.editBy == request.auth.uid;
         allow delete: if adminIn(pid) || (editIn(pid) && resource.data.by == request.auth.uid);
       }
       match /ntimg/{iid} {

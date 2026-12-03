@@ -142,6 +142,7 @@ export async function getNTAll(projectId) {
 export async function addNT(projectId, data) {
   const id = newId(); await F.setDoc(F.doc(db, "projects", projectId, "nt", id), data); return id;
 }
+export function setNT(projectId, id, data) { return F.setDoc(F.doc(db, "projects", projectId, "nt", id), data); }
 export function delNT(projectId, id) { return F.deleteDoc(F.doc(db, "projects", projectId, "nt", id)); }
 export async function addNTImg(projectId, data) {
   const id = newId(); await F.setDoc(F.doc(db, "projects", projectId, "ntimg", id), data); return id;

@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261203c";
+import { initWeekly } from "./weekly.js?v=20261203d";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -248,7 +248,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261203c");
+    be = await import("./backend.js?v=20261203d");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -1315,11 +1315,11 @@ async function addUser(e) {
 
 // ===================== Tab Nghiệm thu =====================
 // Mỗi biên bản: 1 công tác, nhiều cấu kiện, ngày nghiệm thu, số biên bản, thành phần, ghi chú, ảnh.
-const ACC = { on: false, step: null, list: [], unsub: null, pid: null, files: [] };
+const ACC = { on: false, step: null, list: [], unsub: null, pid: null, files: [], edit: null };
 const ACC_OK = "#16a34a", ACC_WAIT = "#f59e0b", MAX_PHOTOS = 12;
 function setAcc(on) {
   if (on === ACC.on) return;
-  ACC.on = on; $("app").classList.toggle("acc", on);
+  ACC.on = on; ACC.edit = null; $("app").classList.toggle("acc", on);
   sel.clear(); multi = false; setBox(false); $("multiBtn").classList.remove("on");
   if (!on) $("map").classList.toggle("showdate", $("showDate").checked);
   accWatch(); paint(); renderPanel();
@@ -1331,7 +1331,7 @@ function accWatch() {
   if (!ACC.on) { if (ACC.unsub) { ACC.unsub(); ACC.unsub = null; } ACC.pid = null; return; }
   if (ACC.pid === P.id && ACC.unsub) return;
   if (ACC.unsub) ACC.unsub();
-  ACC.list = []; ACC.pid = P.id; const pid = P.id;
+  ACC.list = []; ACC.pid = P.id; ACC.edit = null; const pid = P.id;
   ACC.unsub = be.watchNT(pid, (L) => {
     if (!P || P.id !== pid) return;
     ACC.list = L.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.at || "").localeCompare(a.at || ""));
@@ -1370,7 +1370,7 @@ function ntCard(r, showItems) {
   const items = (r.items || []).map((n) => shortLabel(n)).join(", ");
   return `<div class="ntcard">
     <div class="nthead"><span><b>${esc(STEPS[r.s] ? STEPS[r.s].name : "?")}</b> · ${fmt(r.date)}${r.no ? ` · BB <b>${esc(r.no)}</b>` : ""}</span>
-      ${canDelNT(r) ? `<button class="x ntdel" data-rid="${esc(r.id)}" title="Xoá biên bản">×</button>` : ""}</div>
+      ${canDelNT(r) ? `<button class="ntedit" data-rid="${esc(r.id)}" title="Sửa biên bản">✎ Sửa</button><button class="x ntdel" data-rid="${esc(r.id)}" title="Xoá biên bản">×</button>` : ""}</div>
     ${showItems ? `<div class="small"><a href="#" class="ntsel" data-rid="${esc(r.id)}" title="Chọn các cấu kiện này trên mặt bằng">${(r.items || []).length} ${U()}</a>: ${esc(items.length > 160 ? items.slice(0, 160) + "…" : items)}</div>` : ""}
     ${r.ql ? `<div class="small">Ban QLDA: ${esc(r.ql)}</div>` : ""}
     ${r.gs ? `<div class="small">Tư vấn giám sát: ${esc(r.gs)}</div>` : ""}
@@ -1378,7 +1378,7 @@ function ntCard(r, showItems) {
     ${r.ins ? `<div class="small">Thành phần: ${esc(r.ins)}</div>` : ""}
     ${r.note ? `<div class="small">Ghi chú: ${esc(r.note)}</div>` : ""}
     ${(r.photos || []).length ? `<div class="ntthumbs">${r.photos.map((ph) => `<img src="${ph.t}" data-img="${esc(ph.id)}" title="Bấm để xem ảnh lớn">`).join("")}</div>` : ""}
-    <div class="muted small">Nhập bởi ${esc(r.byName || "")} · ${r.at ? new Date(r.at).toLocaleString("vi-VN") : ""}</div>
+    <div class="muted small">Nhập bởi ${esc(r.byName || "")} · ${r.at ? new Date(r.at).toLocaleString("vi-VN") : ""}${r.editAt ? `<br>Sửa bởi ${esc(r.editName || "")} · ${new Date(r.editAt).toLocaleString("vi-VN")}` : ""}</div>
   </div>`;
 }
 function renderAcc() {
@@ -1392,6 +1392,9 @@ function renderAcc() {
     </div>
     <div class="ntbar"><i style="width:${st.tot ? (st.ok / st.tot) * 100 : 0}%;background:${ACC_OK}"></i></div>
     <div class="muted small" style="margin:3px 0 10px">Đã nghiệm thu ${st.ok}/${st.tot} (${st.tot ? Math.round((st.ok / st.tot) * 100) : 0}%)</div>`;
+  const ed = ACC.edit && ACC.list.find((r) => r.id === ACC.edit.id);
+  if (ACC.edit && !ed) ACC.edit = null;
+  if (ed) { renderNTEdit(panel, h); return; }
   if (list.length) {
     const ok = list.filter((n) => stepsFor(P, n).includes(s));
     const notDone = ok.filter((n) => !dateOf(rec(n).d, s)), already = ok.filter((n) => accDate(n, s));
@@ -1428,6 +1431,7 @@ function renderAcc() {
   $("ntStep").onchange = (e) => { ACC.step = +e.target.value; paint(); renderPanel(); };
   panel.querySelectorAll(".ntthumbs img[data-img]").forEach((im) => (im.onclick = () => showNTImg(im.dataset.img)));
   panel.querySelectorAll(".ntdel").forEach((b) => (b.onclick = () => delNTRec(b.dataset.rid)));
+  panel.querySelectorAll(".ntedit").forEach((b) => (b.onclick = () => startNTEdit(b.dataset.rid)));
   panel.querySelectorAll(".ntsel").forEach((a) => (a.onclick = (e) => {
     e.preventDefault(); const r = ACC.list.find((x) => x.id === a.dataset.rid); if (!r) return;
     sel.clear(); r.items.forEach((n) => nodes[n] && sel.add(n)); multi = sel.size > 1; $("multiBtn").classList.toggle("on", multi); paint(); renderPanel();
@@ -1444,6 +1448,86 @@ function renderAcc() {
       $("ntPrev").innerHTML = ACC.files.map((x) => `<img src="${x.t}">`).join("");
     };
     $("ntForm").onsubmit = (e) => { e.preventDefault(); saveNT(); };
+  }
+}
+// ---- Sửa biên bản nghiệm thu: nạp vào form, cấu kiện của biên bản được chọn sẵn trên mặt bằng (bấm để thêm/bớt)
+function startNTEdit(rid) {
+  const r = ACC.list.find((x) => x.id === rid); if (!r || !canDelNT(r)) return;
+  ACC.edit = { id: rid, s: r.s, date: r.date || "", no: r.no || "", ql: r.ql || "", gs: r.gs || r.ins || "", tc: r.tc || "", note: r.note || "", photos: (r.photos || []).slice(), removed: [] };
+  ACC.files = [];
+  if (ACC.step !== r.s) ACC.step = r.s;
+  sel.clear(); (r.items || []).forEach((n) => nodes[n] && sel.add(n));
+  multi = true; $("multiBtn").classList.add("on");
+  paint(); renderPanel();
+  const pn = $("panel"); if (pn) pn.scrollTop = 0;
+}
+function endNTEdit() {
+  ACC.edit = null; ACC.files = []; sel.clear(); multi = false; $("multiBtn").classList.remove("on"); paint(); renderPanel();
+}
+function renderNTEdit(panel, head) {
+  const E = ACC.edit, s = E.s, list = [...sel], ok = list.filter((n) => stepsFor(P, n).includes(s));
+  const v = (x) => esc(x || "");
+  let h = head + `<form id="ntForm" class="ntform ntediting">
+    <h3 class="nth">✎ Sửa biên bản nghiệm thu</h3>
+    <label class="ntrow"><span>Công tác</span><select id="ntEStep">${prjSteps(P).map((i) => `<option value="${i}"${i === s ? " selected" : ""}>${esc(STEPS[i].name)}</option>`).join("")}</select></label>
+    <div class="ntrow"><span>Cấu kiện (${ok.length}) – bấm trên mặt bằng để thêm/bớt</span>
+      <div class="small chips">${ok.slice(0, 80).map((n) => `<span class="chip">${esc(shortLabel(n))}</span>`).join("")}${ok.length > 80 ? " …" : ""}${ok.length ? "" : `<span class="muted">Chưa chọn cấu kiện nào</span>`}</div></div>
+    ${ok.length < list.length ? `<div class="note">${list.length - ok.length} cấu kiện không có công tác ${esc(STEPS[s].name)} sẽ được bỏ qua.</div>` : ""}
+    <label class="ntrow"><span>Ngày nghiệm thu</span><input type="date" id="ntDate" value="${v(E.date)}" required></label>
+    <label class="ntrow"><span>Số biên bản</span><input type="text" id="ntNo" value="${v(E.no)}"></label>
+    <div class="ntgrp">Thành phần nghiệm thu</div>
+    <label class="ntrow"><span>Ban quản lý dự án</span><input type="text" id="ntQL" value="${v(E.ql)}"></label>
+    <label class="ntrow"><span>Tư vấn giám sát</span><input type="text" id="ntGS" value="${v(E.gs)}"></label>
+    <label class="ntrow"><span>Nhà thầu thi công</span><input type="text" id="ntTC" value="${v(E.tc)}"></label>
+    <label class="ntrow"><span>Ghi chú</span><textarea id="ntNote" rows="2">${v(E.note)}</textarea></label>
+    <div class="ntrow"><span>Ảnh hiện có (${E.photos.length}) – bấm × để bỏ ảnh</span>
+      <div class="ntthumbs">${E.photos.map((ph, i) => `<span class="ntph"><img src="${ph.t}" data-img="${esc(ph.id)}" title="Bấm để xem ảnh lớn"><button type="button" class="ntphx" data-i="${i}" title="Bỏ ảnh này">×</button></span>`).join("") || `<span class="muted small">Không có ảnh</span>`}</div></div>
+    <label class="ntrow"><span>Thêm ảnh (tổng tối đa ${MAX_PHOTOS} ảnh)</span><input type="file" id="ntFiles" accept="image/*" multiple></label>
+    <div id="ntPrev" class="ntthumbs">${ACC.files.map((x) => `<img src="${x.t}">`).join("")}</div>
+    <div class="ntbtns"><button type="submit" class="primary" id="ntSave"${ok.length ? "" : " disabled"}>Lưu thay đổi</button><button type="button" id="ntCancel">Huỷ</button></div>
+  </form><div class="msg" id="msg"></div>`;
+  panel.innerHTML = h;
+  if (lastMsg && Date.now() - lastMsg.t < 5000) msg(lastMsg.text, lastMsg.ok);
+  // giữ nội dung đang gõ khi bảng được vẽ lại (bấm chọn cấu kiện)
+  const keep = { ntDate: "date", ntNo: "no", ntQL: "ql", ntGS: "gs", ntTC: "tc", ntNote: "note" };
+  Object.entries(keep).forEach(([id, k]) => ($(id).oninput = (e) => (E[k] = e.target.value)));
+  $("ntStep").onchange = (e) => { ACC.step = +e.target.value; paint(); renderPanel(); };
+  $("ntEStep").onchange = (e) => { E.s = +e.target.value; ACC.step = E.s; paint(); renderPanel(); };
+  panel.querySelectorAll(".ntthumbs img[data-img]").forEach((im) => (im.onclick = () => showNTImg(im.dataset.img)));
+  panel.querySelectorAll(".ntphx").forEach((b) => (b.onclick = () => { const [ph] = E.photos.splice(+b.dataset.i, 1); if (ph) E.removed.push(ph.id); renderPanel(); }));
+  $("ntCancel").onclick = endNTEdit;
+  $("ntFiles").onchange = async (e) => {
+    const room = Math.max(0, MAX_PHOTOS - E.photos.length - ACC.files.length), fs = [...e.target.files].slice(0, room);
+    if (e.target.files.length > room) msg(`Mỗi biên bản tối đa ${MAX_PHOTOS} ảnh – chỉ thêm được ${room} ảnh.`);
+    $("ntPrev").insertAdjacentHTML("beforeend", `<span class="muted small" id="ntProc">Đang xử lý ảnh…</span>`);
+    for (const f of fs) { try { ACC.files.push(await shrinkImage(f)); } catch (err) { msg("Không đọc được ảnh " + f.name); } }
+    $("ntPrev").innerHTML = ACC.files.map((x) => `<img src="${x.t}">`).join("");
+  };
+  $("ntForm").onsubmit = (e) => { e.preventDefault(); saveNTEdit(); };
+}
+async function saveNTEdit() {
+  const E = ACC.edit, r = ACC.list.find((x) => x.id === E.id); if (!r) return;
+  const s = E.s, items = [...sel].filter((n) => stepsFor(P, n).includes(s));
+  if (!items.length) { msg("Chọn ít nhất một cấu kiện."); return; }
+  if (!E.date) { msg("Chọn ngày nghiệm thu."); return; }
+  const btn = $("ntSave"); btn.disabled = true; const pid = P.id;
+  try {
+    const now = new Date().toISOString(), photos = E.photos.slice();
+    for (let i = 0; i < ACC.files.length; i++) {
+      btn.textContent = `Đang tải ảnh ${i + 1}/${ACC.files.length}…`;
+      const id = await be.addNTImg(pid, { d: ACC.files[i].d, by: me.uid, at: now });
+      photos.push({ id, t: ACC.files[i].t });
+    }
+    btn.textContent = "Đang lưu…";
+    const data = { s, items, date: E.date, no: E.no.trim(), ql: E.ql.trim(), gs: E.gs.trim(), tc: E.tc.trim(), note: E.note.trim(), photos,
+      by: r.by, byName: r.byName || "", at: r.at || now, editBy: me.uid, editName: me.name || "", editAt: now };
+    await be.setNT(pid, E.id, data);
+    for (const id of E.removed) { try { await be.delNTImg(pid, id); } catch (e) {} }
+    msg(`Đã cập nhật biên bản nghiệm thu ${STEPS[s].name} (${items.length} cấu kiện).`, true);
+    endNTEdit();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Lưu thay đổi";
+    msg("Lưu lỗi: " + (e.code === "permission-denied" ? "không có quyền sửa (cần publish lại Firestore Rules mới)" : e.message));
   }
 }
 // Thu nhỏ ảnh: ảnh lớn ≤1600 px, JPEG, < ~800 KB (giới hạn 1 MB/tài liệu Firestore); ảnh nhỏ 160 px
