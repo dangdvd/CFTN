@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261203b";
+import { initWeekly } from "./weekly.js?v=20261203c";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -133,6 +133,8 @@ function geoOf(n, prj) {
   return prj._g[n] || {};
 }
 const geoLabel = (n, prj) => geoOf(n, prj).t || n;
+// Chữ ghi trên mặt bằng: chỉ ký hiệu (F4D), bỏ phần vị trí trục; tên dài (vd "Móng buồng đốt") thì ghi số
+const planText = (t, n) => { const s = String(t || n).replace(/ \(.*\)$/, ""); return s.length > 9 ? n : s; };
 const shortLabel = (n, prj) => (isCell(n) ? "O" + cellLabel(n, prj) : geoLabel(n, prj));
 function itemName(n, prj) {
   if (isCell(n)) return `O${cellLabel(n, prj)}`;
@@ -246,7 +248,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261203b");
+    be = await import("./backend.js?v=20261203c");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -463,7 +465,7 @@ function buildMap() {
     const t = document.createElementNS(NS, "text");
     t.setAttribute("x", l[0]); t.setAttribute("y", l[1]); t.setAttribute("font-size", f);
     if (a) t.setAttribute("transform", `rotate(${a} ${l[0]} ${l[1]})`);
-    t.textContent = lbl || n;
+    t.textContent = planText(lbl, n);
     const tt = document.createElementNS(NS, "title");
     const dt = dateText(l, f, a);
     g.append(tt, r, t, dt); svg.appendChild(g);
@@ -1031,7 +1033,7 @@ async function exportExcel() {
         l === 0 ? (isCell(n) ? "Chưa lấp đất" : "Chưa thi công") : STEPS[l - 1].name, r.at ? new Date(r.at).toLocaleString("vi-VN") : "", r.byName || ""]);
     });
     const ws = X.utils.aoa_to_sheet(aoa);
-    ws["!cols"] = [{ wch: P.geo.some((g) => g.t || g.u) ? 14 : 7 }, ...VS.map(() => ({ wch: 12 })), { wch: 16 }, { wch: 20 }, { wch: 22 }];
+    ws["!cols"] = [{ wch: P.geo.some((g) => g.t || g.u) ? 24 : 7 }, ...VS.map(() => ({ wch: 12 })), { wch: 16 }, { wch: 20 }, { wch: 22 }];
     const wb = X.utils.book_new(); const sh = P.excelSheet || P.id;
     X.utils.book_append_sheet(wb, ws, sh.slice(0, 31));
     X.writeFile(wb, `TienDo_${sh}_${asof}.xlsx`);
@@ -1089,7 +1091,7 @@ async function drawPlanOn(c, prj, map, asof, ox, oy, s, colored) {
     c.globalAlpha = 0.6; c.strokeStyle = "#334155"; c.lineWidth = 1.5; c.stroke();
     c.globalAlpha = 1; c.fillStyle = "#0f172a";
     c.font = `bold ${Math.max(14, f * s)}px Arial`; c.textAlign = "center"; c.textBaseline = "middle";
-    c.save(); c.translate(X(lb[0]), Y(lb[1])); if (a) c.rotate((a * Math.PI) / 180); c.fillText(lbl || n, 0, 0);
+    c.save(); c.translate(X(lb[0]), Y(lb[1])); if (a) c.rotate((a * Math.PI) / 180); c.fillText(planText(lbl, n), 0, 0);
     if (EXO.showD && l) { const v = dateOf((map[n] || {}).d, l - 1); if (v) { c.fillStyle = "#7a1010"; c.font = `bold ${Math.max(12, f * s * 0.85)}px Arial`; c.fillText(fmtDM(v), 0, Math.max(14, f * s) * 1.05); } }
     c.restore();
   });
