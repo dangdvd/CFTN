@@ -1,5 +1,5 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261203a";
+import { initWeekly } from "./weekly.js?v=20261203b";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -246,7 +246,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261203a");
+    be = await import("./backend.js?v=20261203b");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -1370,6 +1370,9 @@ function ntCard(r, showItems) {
     <div class="nthead"><span><b>${esc(STEPS[r.s] ? STEPS[r.s].name : "?")}</b> · ${fmt(r.date)}${r.no ? ` · BB <b>${esc(r.no)}</b>` : ""}</span>
       ${canDelNT(r) ? `<button class="x ntdel" data-rid="${esc(r.id)}" title="Xoá biên bản">×</button>` : ""}</div>
     ${showItems ? `<div class="small"><a href="#" class="ntsel" data-rid="${esc(r.id)}" title="Chọn các cấu kiện này trên mặt bằng">${(r.items || []).length} ${U()}</a>: ${esc(items.length > 160 ? items.slice(0, 160) + "…" : items)}</div>` : ""}
+    ${r.ql ? `<div class="small">Ban QLDA: ${esc(r.ql)}</div>` : ""}
+    ${r.gs ? `<div class="small">Tư vấn giám sát: ${esc(r.gs)}</div>` : ""}
+    ${r.tc ? `<div class="small">Nhà thầu thi công: ${esc(r.tc)}</div>` : ""}
     ${r.ins ? `<div class="small">Thành phần: ${esc(r.ins)}</div>` : ""}
     ${r.note ? `<div class="small">Ghi chú: ${esc(r.note)}</div>` : ""}
     ${(r.photos || []).length ? `<div class="ntthumbs">${r.photos.map((ph) => `<img src="${ph.t}" data-img="${esc(ph.id)}" title="Bấm để xem ảnh lớn">`).join("")}</div>` : ""}
@@ -1398,7 +1401,10 @@ function renderAcc() {
       h += `<form id="ntForm" class="ntform">
         <label class="ntrow"><span>Ngày nghiệm thu</span><input type="date" id="ntDate" value="${todayStr()}" required></label>
         <label class="ntrow"><span>Số biên bản</span><input type="text" id="ntNo" placeholder="VD: 15/BBNT-NSP"></label>
-        <label class="ntrow"><span>Thành phần nghiệm thu</span><input type="text" id="ntIns" placeholder="TVGS, chỉ huy trưởng…"></label>
+        <div class="ntgrp">Thành phần nghiệm thu</div>
+        <label class="ntrow"><span>Ban quản lý dự án</span><input type="text" id="ntQL" placeholder="Họ tên, chức vụ"></label>
+        <label class="ntrow"><span>Tư vấn giám sát</span><input type="text" id="ntGS" placeholder="Họ tên, chức vụ"></label>
+        <label class="ntrow"><span>Nhà thầu thi công</span><input type="text" id="ntTC" placeholder="Họ tên, chức vụ"></label>
         <label class="ntrow"><span>Ghi chú</span><textarea id="ntNote" rows="2"></textarea></label>
         <label class="ntrow"><span>Ảnh nghiệm thu (tối đa ${MAX_PHOTOS} ảnh)</span><input type="file" id="ntFiles" accept="image/*" multiple></label>
         <div id="ntPrev" class="ntthumbs"></div>
@@ -1466,7 +1472,7 @@ async function saveNT() {
       photos.push({ id, t: ACC.files[i].t });
     }
     btn.textContent = "Đang lưu…";
-    await be.addNT(pid, { s, items, date, no: $("ntNo").value.trim(), ins: $("ntIns").value.trim(), note: $("ntNote").value.trim(), photos, by: me.uid, byName: me.name || "", at: now });
+    await be.addNT(pid, { s, items, date, no: $("ntNo").value.trim(), ql: $("ntQL").value.trim(), gs: $("ntGS").value.trim(), tc: $("ntTC").value.trim(), note: $("ntNote").value.trim(), photos, by: me.uid, byName: me.name || "", at: now });
     ACC.files = []; sel.clear(); multi = false; $("multiBtn").classList.remove("on");
     msg(`Đã lưu nghiệm thu ${STEPS[s].name} cho ${items.length} cấu kiện${photos.length ? `, ${photos.length} ảnh` : ""}.`, true);
     paint(); renderPanel();
@@ -1501,10 +1507,10 @@ async function showNTImg(id) {
 async function exportNT() {
   try {
     const X = await loadScript(XLSX_URL, "XLSX");
-    const aoa = [[`DANH SÁCH NGHIỆM THU – ${P.name.toLocaleUpperCase("vi")}`], [], ["STT", "Ngày nghiệm thu", "Công tác", "Số biên bản", "Số cấu kiện", "Cấu kiện", "Thành phần", "Ghi chú", "Số ảnh", "Người nhập", "Thời gian nhập"]];
+    const aoa = [[`DANH SÁCH NGHIỆM THU – ${P.name.toLocaleUpperCase("vi")}`], [], ["STT", "Ngày nghiệm thu", "Công tác", "Số biên bản", "Số cấu kiện", "Cấu kiện", "Ban QLDA", "Tư vấn giám sát", "Nhà thầu thi công", "Ghi chú", "Số ảnh", "Người nhập", "Thời gian nhập"]];
     ACC.list.slice().sort((a, b) => (a.date || "").localeCompare(b.date || "")).forEach((r, i) =>
-      aoa.push([i + 1, fmt(r.date), STEPS[r.s] ? STEPS[r.s].name : "", r.no || "", (r.items || []).length, (r.items || []).map((n) => shortLabel(n)).join(", "), r.ins || "", r.note || "", (r.photos || []).length, r.byName || "", r.at ? new Date(r.at).toLocaleString("vi-VN") : ""]));
-    const ws = X.utils.aoa_to_sheet(aoa); ws["!cols"] = [{ wch: 5 }, { wch: 13 }, { wch: 18 }, { wch: 16 }, { wch: 9 }, { wch: 60 }, { wch: 24 }, { wch: 30 }, { wch: 7 }, { wch: 18 }, { wch: 20 }];
+      aoa.push([i + 1, fmt(r.date), STEPS[r.s] ? STEPS[r.s].name : "", r.no || "", (r.items || []).length, (r.items || []).map((n) => shortLabel(n)).join(", "), r.ql || "", r.gs || r.ins || "", r.tc || "", r.note || "", (r.photos || []).length, r.byName || "", r.at ? new Date(r.at).toLocaleString("vi-VN") : ""]));
+    const ws = X.utils.aoa_to_sheet(aoa); ws["!cols"] = [{ wch: 5 }, { wch: 13 }, { wch: 18 }, { wch: 16 }, { wch: 9 }, { wch: 60 }, { wch: 22 }, { wch: 22 }, { wch: 22 }, { wch: 30 }, { wch: 7 }, { wch: 18 }, { wch: 20 }];
     const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "NghiemThu");
     X.writeFile(wb, `NghiemThu_${P.id}_${todayStr()}.xlsx`);
   } catch (e) { msg("Xuất Excel lỗi: " + e.message); }
