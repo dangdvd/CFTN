@@ -726,7 +726,12 @@ export function initWeekly(ctx) {
     d.zones.forEach((z) => {
       const rs = d.rows.filter((r) => r.z === z.id);
       rows1.push({ group: z.n });
-      rs.forEach((r) => rows1.push({ cells: [r.n, dm(r.b), dm(r.e), pctTxt(r.kh), A ? "" : pctTxt(r.th)] }));
+      rs.forEach((r) => {
+        // % thực hiện: số người dùng nhập; để trống thì lấy % hoàn thành thực tế trong vùng
+        let th = r.th;
+        if (!A && (th === null || th === undefined || th === "") && r.s != null) { const p = zonePct(z, r.s, asof); th = p ? p.pct : 0; }
+        rows1.push({ cells: [r.n, dm(r.b), dm(r.e), pctTxt(r.kh), A ? "" : pctTxt(th)] });
+      });
     });
     const rows2 = T.map((r) => ({ cells: [`${r.name} (${r.unit})`, fmtNum(r.kl), fmtNum(r.lk), `${r.pct}%`, pctTxt(t2[r.s])] }));
     const rows3 = (d.res || []).filter((r) => r.n || r.q).map((r) => ({ cells: [r.n, r.q, r.g] }));
