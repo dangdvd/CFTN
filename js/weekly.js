@@ -923,6 +923,80 @@ export function initWeekly(ctx) {
     } catch (e) { msg("Xuất PDF lỗi: " + e.message); }
   }
 
+  // ----- Trang bìa & trang danh mục (giống mẫu PowerPoint báo cáo tiến độ trên mặt bằng) -----
+  const ORANGE = "#e46c0a", RED = "#e31b23";
+  async function pageFrame(Wd, H, pageNo, small) {
+    const cv = document.createElement("canvas"); cv.width = Wd; cv.height = H;
+    const c = cv.getContext("2d"), u = Wd / 4200;
+    c.fillStyle = "#fff"; c.fillRect(0, 0, Wd, H);
+    let lg = null; try { lg = new Image(); lg.src = "img/logo-daidung.png"; await lg.decode(); } catch (e) { lg = null; }
+    if (lg) { const lh = (small ? 170 : 330) * u, lw = (lg.width / lg.height) * lh; c.drawImage(lg, (small ? 110 : 470) * u, (small ? 70 : 140) * u, lw, lh); }
+    // chân trang: ngày · BÁO CÁO DỰ ÁN · số trang, dải xanh có biểu tượng thoi
+    const fy = H - 150 * u;
+    c.fillStyle = "#1f4e9c"; c.font = `${44 * u}px ${FONT}`; c.textBaseline = "middle";
+    c.textAlign = "left"; c.fillText(ctx.fmt(ctx.todayStr()), 200 * u, fy);
+    c.textAlign = "center"; c.fillText("BÁO CÁO DỰ ÁN", Wd / 2, fy);
+    c.textAlign = "right"; c.fillText(String(pageNo), Wd - 300 * u, fy);
+    const by = H - 95 * u, bh = 70 * u;
+    c.fillStyle = "#0a6cbf"; c.fillRect(40 * u, by, Wd - 80 * u, bh);
+    c.save(); c.translate(Wd / 2, by + bh / 2); c.rotate(Math.PI / 4);
+    c.fillStyle = "#fff"; c.fillRect(-48 * u, -48 * u, 96 * u, 96 * u); c.fillStyle = RED; c.fillRect(-34 * u, -34 * u, 68 * u, 68 * u); c.restore();
+    c.textAlign = "left"; c.textBaseline = "alphabetic";
+    return { cv, c, u };
+  }
+  const centerText = (c, t, x, y, maxW, font) => { let f = font; c.font = f; while (c.measureText(t).width > maxW && /(\d+(\.\d+)?)px/.test(f)) { f = f.replace(/(\d+(\.\d+)?)px/, (m, n) => `${n * 0.95}px`); c.font = f; } c.fillText(t, x, y); };
+  const weekText = (tab) => { const A = tab === "A", ws = A ? nxtStart() : curStart(), we = A ? nxtEnd() : curEnd(); return `(Từ ngày ${dm(ws)} - ${ctx.fmt(we)})`; };
+  async function renderCover(tab, pages, no) {
+    const Wd = 4200, H = 2970, { cv, c, u } = await pageFrame(Wd, H, no, false), prj = pages[0].prj;
+    const ct = (prj.congTrinh || "Nhà máy Cà phê Trung Nguyên Legend").toLocaleUpperCase("vi");
+    c.textAlign = "center"; c.fillStyle = RED;
+    centerText(c, `DỰ ÁN ${ct}`, Wd / 2, 1000 * u, Wd - 600 * u, `bold ${150 * u}px ${FONT}`);
+    centerText(c, tab === "A" ? "KẾ HOẠCH TUẦN TỚI TRÊN MẶT BẰNG" : "TIẾN ĐỘ TRÊN MẶT BẰNG", Wd / 2, 1190 * u, Wd - 600 * u, `bold ${150 * u}px ${FONT}`);
+    c.fillStyle = "#1f4e9c"; centerText(c, weekText(tab), Wd / 2, 1360 * u, Wd - 600 * u, `italic bold ${100 * u}px ${FONT}`);
+    // địa điểm: tách 2 dòng tại dấu phẩy gần giữa
+    const dd = ("ĐỊA ĐIỂM: " + (prj.diaDiem || "")).toLocaleUpperCase("vi"), parts = dd.split(", ");
+    let best = 1, bd = Infinity; for (let i = 1; i < parts.length; i++) { const l = parts.slice(0, i).join(", ").length, r = dd.length - l; if (Math.abs(l - r) < bd) { bd = Math.abs(l - r); best = i; } }
+    c.fillStyle = ORANGE;
+    centerText(c, parts.slice(0, best).join(", ") + (parts.length > 1 ? "," : ""), Wd / 2 + 200 * u, 1700 * u, Wd - 800 * u, `bold ${105 * u}px ${FONT}`);
+    if (parts.length > 1) centerText(c, parts.slice(best).join(", "), Wd / 2 + 200 * u, 1880 * u, Wd - 800 * u, `bold ${105 * u}px ${FONT}`);
+    return cv;
+  }
+  async function renderToc(tab, pages, no) {
+    const Wd = 4200, H = 2970, { cv, c, u } = await pageFrame(Wd, H, no, true);
+    c.textAlign = "center"; c.fillStyle = "#1f4e9c";
+    centerText(c, tab === "A" ? "DANH MỤC KẾ HOẠCH TUẦN TỚI TRÊN TỔNG MẶT BẰNG" : "DANH MỤC TIẾN ĐỘ TUẦN TRÊN TỔNG MẶT BẰNG", Wd / 2, 160 * u, Wd - 1200 * u, `bold ${100 * u}px ${FONT}`);
+    centerText(c, weekText(tab), Wd / 2, 290 * u, Wd - 1200 * u, `bold ${90 * u}px ${FONT}`);
+    // gom theo nhà, giữ thứ tự trang; số trang bắt đầu từ 3
+    const groups = [];
+    pages.forEach((pg, i) => {
+      const [house, kind] = ctx.splitName(pg.meta.name);
+      let g = groups.find((x) => x.house === house); if (!g) { g = { house, items: [] }; groups.push(g); }
+      g.items.push({ kind: kind || house, page: i + 3 });
+    });
+    const lines = [];
+    groups.forEach((g) => { lines.push({ t: `TIẾN ĐỘ ${g.house.toLocaleUpperCase("vi")}`, lv: 0, page: g.items[0].page }); g.items.forEach((it) => lines.push({ t: it.kind, lv: 1, page: it.page })); });
+    const top = 450 * u, bot = H - 260 * u, cols = lines.length > 26 ? 2 : 1, per = Math.ceil(lines.length / cols);
+    const lh = Math.min(100 * u, (bot - top) / per), fs = Math.min(64 * u, lh * 0.62);
+    const colW = (Wd - 500 * u) / cols;
+    lines.forEach((ln, i) => {
+      const col = Math.floor(i / per), x = 250 * u + col * colW + (ln.lv ? 110 * u : 0), y = top + (i % per) * lh + lh / 2;
+      c.textBaseline = "middle"; c.textAlign = "left";
+      if (!ln.lv) { // gạch đầu dòng hình thoi như mẫu
+        c.save(); c.translate(x + 18 * u, y); c.rotate(Math.PI / 4); c.fillStyle = RED; c.fillRect(-12 * u, -12 * u, 24 * u, 24 * u); c.restore();
+        c.fillStyle = RED; c.font = `bold ${fs}px ${FONT}`;
+      } else { c.fillStyle = "#1f4e9c"; c.font = `${fs * 0.92}px ${FONT}`; }
+      const tx = x + (ln.lv ? 0 : 60 * u), label = ln.lv ? "– " + ln.t : ln.t;
+      c.fillText(label, tx, y);
+      // dấu chấm dẫn tới số trang
+      const pr = 250 * u + (col + 1) * colW - 80 * u, tw = c.measureText(label).width;
+      c.fillStyle = "#9aa5b1"; c.font = `${fs * 0.8}px ${FONT}`;
+      let dots = ""; const dw = c.measureText(". ").width; for (let k = 0; k < Math.max(0, (pr - (tx + tw) - 140 * u) / dw); k++) dots += ". ";
+      c.fillText(dots, tx + tw + 30 * u, y);
+      c.textAlign = "right"; c.fillStyle = ln.lv ? "#1f4e9c" : RED; c.font = `${ln.lv ? "" : "bold "}${fs * 0.9}px ${FONT}`; c.fillText(String(ln.page), pr, y);
+    });
+    return cv;
+  }
+
   // Xuất tất cả mặt bằng có kế hoạch (tab A: kế hoạch tuần tới) / có báo cáo (tab B: tuần báo cáo) vào 1 file PDF, mỗi trang 1 mặt bằng.
   // Mặt bằng không có vùng kế hoạch thì bỏ qua.
   async function exportAllPdf() {
@@ -930,7 +1004,7 @@ export function initWeekly(ctx) {
     const tab = W.tab, A = tab === "A", cs = curStart(), ns = nxtStart();
     const list = ctx.projects(), cv0 = P();
     let lib, doc = null, n = 0;
-    const skipped = [], failed = [];
+    const skipped = [], failed = [], pages = [];
     try { lib = await ctx.loadScript(ctx.JSPDF_URL, "jspdf"); } catch (e) { msg("Không tải được thư viện PDF: " + e.message); return; }
     try {
       for (const meta of list) {
@@ -953,14 +1027,20 @@ export function initWeekly(ctx) {
           let cv;
           try { cv = await renderPage(tab, 4200, 2970); }
           finally { W.ov = null; ctx.useStepNames(ctx.P); }
-          if (!doc) doc = new lib.jsPDF({ orientation: "landscape", unit: "mm", format: "a3", compress: true });
-          else doc.addPage("a3", "landscape");
-          const k = Math.min(420 / cv.width, 297 / cv.height), w = cv.width * k, h = cv.height * k;
-          doc.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", (420 - w) / 2, (297 - h) / 2, w, h, undefined, "FAST");
+          pages.push({ meta, prj, img: cv.toDataURL("image/jpeg", 0.92), w: cv.width, h: cv.height });
           n++;
         } catch (e) { W.ov = null; ctx.useStepNames(ctx.P); failed.push(meta.name + (e.code === "permission-denied" ? " (không có quyền)" : "")); }
       }
     } finally { W.ov = null; ctx.useStepNames(ctx.P); if (W.pendingRender) render(); drawZones(); }
+    if (pages.length) {
+      // 2 trang đầu như file PowerPoint: trang bìa + danh mục; sau đó mỗi mặt bằng một trang
+      doc = new lib.jsPDF({ orientation: "landscape", unit: "mm", format: "a3", compress: true });
+      const put = (img, w, h) => { const k = Math.min(420 / w, 297 / h); doc.addImage(img, "JPEG", (420 - w * k) / 2, (297 - h * k) / 2, w * k, h * k, undefined, "FAST"); };
+      const cover = await renderCover(tab, pages, 1), toc = await renderToc(tab, pages, 2);
+      put(cover.toDataURL("image/jpeg", 0.92), cover.width, cover.height);
+      doc.addPage("a3", "landscape"); put(toc.toDataURL("image/jpeg", 0.92), toc.width, toc.height);
+      for (const pg of pages) { doc.addPage("a3", "landscape"); put(pg.img, pg.w, pg.h); }
+    }
     if (!doc) { msg(`Không có mặt bằng nào có ${A ? "kế hoạch tuần " + dm(ns) + " – " + dm(nxtEnd()) : "kế hoạch cho tuần " + dm(cs) + " – " + dm(curEnd())}.` + (failed.length ? ` Lỗi: ${failed.join(", ")}.` : "")); return; }
     doc.setProperties({ title: A ? `Kế hoạch tuần ${ns} – tất cả mặt bằng` : `Báo cáo tuần ${cs} – tất cả mặt bằng`, creator: "CFTN" });
     doc.save(`${A ? "KeHoachTuan" : "BaoCaoTuan"}_TatCa_${A ? ns : cs}.pdf`);
