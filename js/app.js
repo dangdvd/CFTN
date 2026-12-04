@@ -1,6 +1,6 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261204i";
-import { initModel3D } from "./model3d.js?v=20261204i";
+import { initWeekly } from "./weekly.js?v=20261204j";
+import { initModel3D } from "./model3d.js?v=20261204j";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -249,7 +249,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261204i");
+    be = await import("./backend.js?v=20261204j");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {

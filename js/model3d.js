@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204i";
+const V = "20261204j";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -174,7 +174,7 @@ export function initModel3D(ctx) {
       const i = q.i, e = g.elements[i], v0 = g.ranges[i * 4], vn = g.ranges[i * 4 + 1], i0 = g.ranges[i * 4 + 2], ni = g.ranges[i * 4 + 3];
       const vs = nv, is = ni2;
       if (q.box) {
-        const { cx, cz, ux, uz, lo, hi, wl, wh, y0, y1 } = q, c = g.colors.subarray(i * 4, i * 4 + 4);
+        const { cx, cz, ux, uz, lo, hi, wl, wh, y0, y1 } = q, fc = faceColors(g, i, ux, uz);
         const P = (t, w, y) => [cx + ux * t - uz * w + d[0], y + d[1], cz + uz * t + ux * w + d[2]];
         const r = (x) => Math.round(x * 127);
         const Q = [
@@ -185,9 +185,9 @@ export function initModel3D(ctx) {
           [[P(lo, wh, y0), P(lo, wl, y0), P(lo, wl, y1), P(lo, wh, y1)], [r(-ux), 0, r(-uz)]],
           [[P(hi, wl, y0), P(hi, wh, y0), P(hi, wh, y1), P(hi, wl, y1)], [r(ux), 0, r(uz)]],
         ];
-        for (const [fq, n] of Q) {
-          const b = nv;
-          for (const p of fq) put(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], c[3] || 255);
+        for (let f = 0; f < 6; f++) {
+          const [fq, n] = Q[f], c = fc[f], b = nv;
+          for (const p of fq) put(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], c[3]);
           for (const t of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) idx[ni2++] = b + t; // hai mặt
         }
       } else {
@@ -197,6 +197,27 @@ export function initModel3D(ctx) {
       els.push({ el: { ...e, storey: keepStorey ? e.storey : k, lvl: g.storeys[e.storey] ? g.storeys[e.storey].name : "" }, v: [vs, nv - vs, is, ni2 - is], c: Array.from(g.colors.subarray(i * 4, i * 4 + 4)) });
     }
     return { pos, nrm, vcol, idx, els, bb, label };
+  }
+  // Màu từng mặt của khối hộp = màu chiếm diện tích lớn nhất trong các tam giác quay về hướng đó
+  // (mái pin mặt trời nhìn từ trên vẫn tối màu, mặt tiền vẫn giữ màu ốp, kính vẫn trong suốt).
+  function faceColors(g, i, ux, uz) {
+    const i0 = g.ranges[i * 4 + 2], ni = g.ranges[i * 4 + 3], P = g.pos, C = g.vcol;
+    const acc = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]; // +y, -y, -w, +w, -u, +u, tất cả
+    for (let t = i0; t < i0 + ni; t += 3) {
+      const a = g.idx[t], b = g.idx[t + 1], c = g.idx[t + 2];
+      const e1x = P[b * 3] - P[a * 3], e1y = P[b * 3 + 1] - P[a * 3 + 1], e1z = P[b * 3 + 2] - P[a * 3 + 2];
+      const e2x = P[c * 3] - P[a * 3], e2y = P[c * 3 + 1] - P[a * 3 + 1], e2z = P[c * 3 + 2] - P[a * 3 + 2];
+      const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x, ar = Math.hypot(nx, ny, nz);
+      if (!ar) continue;
+      const nu = (nx * ux + nz * uz) / ar, nw = (-nx * uz + nz * ux) / ar, nyy = ny / ar;
+      const m = Math.max(Math.abs(nu), Math.abs(nw), Math.abs(nyy));
+      const f = m === Math.abs(nyy) ? (nyy > 0 ? 0 : 1) : m === Math.abs(nw) ? (nw > 0 ? 3 : 2) : nu > 0 ? 5 : 4;
+      const k = (C[a * 4] << 24) + (C[a * 4 + 1] << 16) + (C[a * 4 + 2] << 8) + C[a * 4 + 3];
+      acc[f].set(k, (acc[f].get(k) || 0) + ar); acc[6].set(k, (acc[6].get(k) || 0) + ar);
+    }
+    const top = (m) => { let bk = null, bv = -1; for (const [k, v] of m) if (v > bv) { bv = v; bk = k; } return bk; };
+    const all = top(acc[6]);
+    return acc.slice(0, 6).map((m) => { const k = m.size ? top(m) : all; if (k === null) { const c = g.colors; return [c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3] || 255]; } return [(k >>> 24) & 255, (k >>> 16) & 255, (k >>> 8) & 255, k & 255]; });
   }
   function joinPieces(pcs) {
     let nv = 0, ni = 0, ne = 0;
@@ -244,7 +265,7 @@ export function initModel3D(ctx) {
       try { caches.delete("cftn-3d-all"); } catch (e) { /* bỏ bản ghép cũ */ }
       let parts;
       const dOf = (m) => (Array.isArray(m.off) ? [m.off[0] - ref[0], m.off[1] - ref[1], m.off[2] - ref[2]] : [0, 0, 0]);
-      const sig = use.map((x) => x.m.id + "@" + (x.m.at || "") + "@" + (x.m.off || []).join(",")).join("|");
+      const sig = "v2|" + use.map((x) => x.m.id + "@" + (x.m.at || "") + "@" + (x.m.off || []).join(",")).join("|");
       if (M.lite) {
         // ---- Bản nhẹ: bỏ nội thất/chi tiết nhỏ, cấu kiện quá nặng thay bằng khối hộp. Điện thoại dùng bản này.
         parts = use.map(({ h, m }) => ({ h, m, label: label(h, m) }));
