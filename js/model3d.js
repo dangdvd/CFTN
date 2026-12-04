@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204j";
+const V = "20261204k";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -157,9 +157,9 @@ export function initModel3D(ctx) {
       let lo = Infinity, hi = -Infinity, wl = Infinity, wh = -Infinity;
       for (let v = v0; v < v0 + vn; v++) { const a = g.pos[v * 3] - cx, b = g.pos[v * 3 + 2] - cz, t = a * ux + b * uz, w = -a * uz + b * ux; if (t < lo) lo = t; if (t > hi) hi = t; if (w < wl) wl = w; if (w > wh) wh = w; }
       if (Math.max(hi - lo, wh - wl, y1 - y0) < 0.3) continue;
-      const box = ni / 3 > 1500;
-      keep.push({ i, box, cx, cz, ux, uz, lo, hi, wl, wh, y0, y1 });
-      NV += box ? 24 : vn; NI += box ? 72 : ni;
+      const simp = ni / 3 > 1500 ? simplify(g, i, Math.max(hi - lo, wh - wl, y1 - y0)) : null;
+      keep.push({ i, simp });
+      NV += simp ? simp.n * 3 : vn; NI += simp ? simp.n * 3 : ni;
     }
     const pos = new Float32Array(NV * 3), nrm = new Int8Array(NV * 3), vcol = new Uint8Array(NV * 4), idx = new Uint32Array(NI), els = [];
     const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -173,23 +173,9 @@ export function initModel3D(ctx) {
     for (const q of keep) {
       const i = q.i, e = g.elements[i], v0 = g.ranges[i * 4], vn = g.ranges[i * 4 + 1], i0 = g.ranges[i * 4 + 2], ni = g.ranges[i * 4 + 3];
       const vs = nv, is = ni2;
-      if (q.box) {
-        const { cx, cz, ux, uz, lo, hi, wl, wh, y0, y1 } = q, fc = faceColors(g, i, ux, uz);
-        const P = (t, w, y) => [cx + ux * t - uz * w + d[0], y + d[1], cz + uz * t + ux * w + d[2]];
-        const r = (x) => Math.round(x * 127);
-        const Q = [
-          [[P(lo, wl, y1), P(hi, wl, y1), P(hi, wh, y1), P(lo, wh, y1)], [0, 127, 0]],
-          [[P(lo, wh, y0), P(hi, wh, y0), P(hi, wl, y0), P(lo, wl, y0)], [0, -127, 0]],
-          [[P(lo, wl, y0), P(hi, wl, y0), P(hi, wl, y1), P(lo, wl, y1)], [r(uz), 0, r(-ux)]],
-          [[P(hi, wh, y0), P(lo, wh, y0), P(lo, wh, y1), P(hi, wh, y1)], [r(-uz), 0, r(ux)]],
-          [[P(lo, wh, y0), P(lo, wl, y0), P(lo, wl, y1), P(lo, wh, y1)], [r(-ux), 0, r(-uz)]],
-          [[P(hi, wl, y0), P(hi, wh, y0), P(hi, wh, y1), P(hi, wl, y1)], [r(ux), 0, r(uz)]],
-        ];
-        for (let f = 0; f < 6; f++) {
-          const [fq, n] = Q[f], c = fc[f], b = nv;
-          for (const p of fq) put(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], c[3]);
-          for (const t of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) idx[ni2++] = b + t; // hai mặt
-        }
+      if (q.simp) { // lưới đã giản lược: mỗi tam giác 3 đỉnh riêng, pháp tuyến phẳng
+        const S = q.simp;
+        for (let t = 0; t < S.n * 3; t++) { put(S.p[t * 3] + d[0], S.p[t * 3 + 1] + d[1], S.p[t * 3 + 2] + d[2], S.nr[t * 3], S.nr[t * 3 + 1], S.nr[t * 3 + 2], S.c[t * 4], S.c[t * 4 + 1], S.c[t * 4 + 2], S.c[t * 4 + 3]); idx[ni2++] = vs + t; }
       } else {
         for (let v = v0; v < v0 + vn; v++) put(g.pos[v * 3] + d[0], g.pos[v * 3 + 1] + d[1], g.pos[v * 3 + 2] + d[2], g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2], g.vcol[v * 4], g.vcol[v * 4 + 1], g.vcol[v * 4 + 2], g.vcol[v * 4 + 3]);
         for (let t = i0; t < i0 + ni; t++) idx[ni2++] = g.idx[t] - v0 + vs;
@@ -198,26 +184,41 @@ export function initModel3D(ctx) {
     }
     return { pos, nrm, vcol, idx, els, bb, label };
   }
-  // Màu từng mặt của khối hộp = màu chiếm diện tích lớn nhất trong các tam giác quay về hướng đó
-  // (mái pin mặt trời nhìn từ trên vẫn tối màu, mặt tiền vẫn giữ màu ốp, kính vẫn trong suốt).
-  function faceColors(g, i, ux, uz) {
-    const i0 = g.ranges[i * 4 + 2], ni = g.ranges[i * 4 + 3], P = g.pos, C = g.vcol;
-    const acc = [new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()]; // +y, -y, -w, +w, -u, +u, tất cả
-    for (let t = i0; t < i0 + ni; t += 3) {
-      const a = g.idx[t], b = g.idx[t + 1], c = g.idx[t + 2];
-      const e1x = P[b * 3] - P[a * 3], e1y = P[b * 3 + 1] - P[a * 3 + 1], e1z = P[b * 3 + 2] - P[a * 3 + 2];
-      const e2x = P[c * 3] - P[a * 3], e2y = P[c * 3 + 1] - P[a * 3 + 1], e2z = P[c * 3 + 2] - P[a * 3 + 2];
-      const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x, ar = Math.hypot(nx, ny, nz);
-      if (!ar) continue;
-      const nu = (nx * ux + nz * uz) / ar, nw = (-nx * uz + nz * ux) / ar, nyy = ny / ar;
-      const m = Math.max(Math.abs(nu), Math.abs(nw), Math.abs(nyy));
-      const f = m === Math.abs(nyy) ? (nyy > 0 ? 0 : 1) : m === Math.abs(nw) ? (nw > 0 ? 3 : 2) : nu > 0 ? 5 : 4;
-      const k = (C[a * 4] << 24) + (C[a * 4 + 1] << 16) + (C[a * 4 + 2] << 8) + C[a * 4 + 3];
-      acc[f].set(k, (acc[f].get(k) || 0) + ar); acc[6].set(k, (acc[6].get(k) || 0) + ar);
+  // Giản lược lưới bằng gộp đỉnh theo ô lưới (vertex clustering): giữ hình dáng và màu vật liệu, bỏ chi tiết nhỏ
+  // (sóng tôn, hoa văn…). Ô lưới nở dần đến khi còn ≤ 1500 tam giác.
+  function simplify(g, i, ext) {
+    const v0 = g.ranges[i * 4], vn = g.ranges[i * 4 + 1], i0 = g.ranges[i * 4 + 2], ni = g.ranges[i * 4 + 3], P = g.pos, C = g.vcol;
+    let cell = Math.max(0.05, ext / 80), tri = null, rep = null;
+    for (let it = 0; it < 8; it++) {
+      const map = new Map(); rep = new Int32Array(vn);
+      for (let v = 0; v < vn; v++) {
+        const q = (v0 + v) * 3, k = `${Math.floor(P[q] / cell)},${Math.floor(P[q + 1] / cell)},${Math.floor(P[q + 2] / cell)}`;
+        let r = map.get(k); if (r === undefined) { r = v0 + v; map.set(k, r); } rep[v] = r;
+      }
+      const seen = new Set(); tri = [];
+      for (let t = i0; t < i0 + ni; t += 3) {
+        const a = rep[g.idx[t] - v0], b = rep[g.idx[t + 1] - v0], c = rep[g.idx[t + 2] - v0];
+        if (a === b || b === c || a === c) continue;
+        const key = a < b ? (b < c ? `${a},${b},${c}` : a < c ? `${a},${c},${b}` : `${c},${a},${b}`) : (a < c ? `${b},${a},${c}` : b < c ? `${b},${c},${a}` : `${c},${b},${a}`);
+        if (seen.has(key)) continue; seen.add(key);
+        tri.push(a, b, c, g.idx[t]); // màu lấy theo đỉnh gốc của tam giác
+      }
+      if (tri.length / 4 <= 1500) break;
+      cell *= 1.6;
     }
-    const top = (m) => { let bk = null, bv = -1; for (const [k, v] of m) if (v > bv) { bv = v; bk = k; } return bk; };
-    const all = top(acc[6]);
-    return acc.slice(0, 6).map((m) => { const k = m.size ? top(m) : all; if (k === null) { const c = g.colors; return [c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3] || 255]; } return [(k >>> 24) & 255, (k >>> 16) & 255, (k >>> 8) & 255, k & 255]; });
+    const n = tri.length / 4, p = new Float32Array(n * 9), nr = new Int8Array(n * 9), c = new Uint8Array(n * 12);
+    for (let k = 0; k < n; k++) {
+      const a = tri[k * 4], b = tri[k * 4 + 1], cc = tri[k * 4 + 2], o = tri[k * 4 + 3];
+      const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2];
+      const ex = P[b * 3] - ax, ey = P[b * 3 + 1] - ay, ez = P[b * 3 + 2] - az, fx = P[cc * 3] - ax, fy = P[cc * 3 + 1] - ay, fz = P[cc * 3 + 2] - az;
+      let nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx; const L = Math.hypot(nx, ny, nz) || 1; nx /= L; ny /= L; nz /= L;
+      [a, b, cc].forEach((v, j) => {
+        p.set([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], k * 9 + j * 3);
+        nr.set([Math.round(nx * 127), Math.round(ny * 127), Math.round(nz * 127)], k * 9 + j * 3);
+        c.set([C[o * 4], C[o * 4 + 1], C[o * 4 + 2], C[o * 4 + 3]], k * 12 + j * 4);
+      });
+    }
+    return { n, p, nr, c };
   }
   function joinPieces(pcs) {
     let nv = 0, ni = 0, ne = 0;
@@ -265,7 +266,7 @@ export function initModel3D(ctx) {
       try { caches.delete("cftn-3d-all"); } catch (e) { /* bỏ bản ghép cũ */ }
       let parts;
       const dOf = (m) => (Array.isArray(m.off) ? [m.off[0] - ref[0], m.off[1] - ref[1], m.off[2] - ref[2]] : [0, 0, 0]);
-      const sig = "v2|" + use.map((x) => x.m.id + "@" + (x.m.at || "") + "@" + (x.m.off || []).join(",")).join("|");
+      const sig = "v3|" + use.map((x) => x.m.id + "@" + (x.m.at || "") + "@" + (x.m.off || []).join(",")).join("|");
       if (M.lite) {
         // ---- Bản nhẹ: bỏ nội thất/chi tiết nhỏ, cấu kiện quá nặng thay bằng khối hộp. Điện thoại dùng bản này.
         parts = use.map(({ h, m }) => ({ h, m, label: label(h, m) }));
