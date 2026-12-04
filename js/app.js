@@ -1,5 +1,6 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261203d";
+import { initWeekly } from "./weekly.js?v=20261204a";
+import { initModel3D } from "./model3d.js?v=20261204a";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -248,7 +249,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261203d");
+    be = await import("./backend.js?v=20261204a");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -320,7 +321,7 @@ async function switchProject(id) {
   document.title = P.name + " – " + P.title;
   buildMap(); buildTypeFilter(); buildDateStep(); requestAnimationFrame(() => fit(isMobile()));
   paint(); renderPanel();
-  WK.onProject(); accWatch();
+  WK.onProject(); accWatch(); M3.onHouse();
   setStatus("Đang tải dữ liệu…");
   const timer = setTimeout(() => setStatus("Chưa kết nối được dữ liệu – đang thử lại…", "warn"), 10000);
   const pid = P.id;
@@ -330,6 +331,7 @@ async function switchProject(id) {
     if (!fromCache) migrateRemap(d);
     if (!fromCache && !online) { clearTimeout(timer); online = true; setStatus("Trực tuyến", "ok"); }
     if (!saving) { paint(); renderPanel(); WK.onData(); }
+    M3.onPlanData(pid, data);
   }, (err) => { clearTimeout(timer); setStatus("Lỗi dữ liệu: " + (err.code || err.message), "warn"); });
 }
 
@@ -686,11 +688,14 @@ function bindUI() {
   document.querySelectorAll(".viewtabs button").forEach((b) => (b.onclick = () => {
     const v = b.dataset.view;
     if (v !== "acc") setAcc(false);
+    if (v !== "m3d") M3.setActive(false);
     WK.setActive(v === "week");
+    if (v === "m3d") M3.setActive(true);
     if (v === "acc") setAcc(true);
     document.querySelectorAll(".viewtabs button").forEach((x) => x.classList.toggle("on", x.dataset.view === v));
   }));
   WK.bind();
+  M3.bind();
   $("logoutBtn").onclick = () => be.signOut();
   $("usersBtn").onclick = openUsers;
   $("usersClose").onclick = closeUsers;
@@ -1614,6 +1619,22 @@ const WK = initWeekly({
   pxToSvg: (px) => { const r = $("map").getBoundingClientRect(); return r.width ? (px * vb.w) / r.width : px; },
   shortLabel, itemName,
   clearSel: () => { sel.clear(); multi = false; setBox(false); $("multiBtn").classList.remove("on"); paint(); renderPanel(); },
+});
+
+// ===================== Tab Mô hình 3D =====================
+const M3 = initModel3D({
+  get be() { return be; }, $, esc, fmt, todayStr, STEPS, BASE_NAMES, levelIn, stepsFor, dateOf,
+  houseRole, loadProject, remapData, itemName,
+  me: () => me,
+  house: () => houseKey(P.id),
+  houseName: (h) => { const x = PROJECTS.find((q) => houseKey(q.id) === h); return x ? splitName(x.name)[0] : h; },
+  plansOfHouse: (h) => PROJECTS.filter((x) => houseKey(x.id) === h),
+  planName: (pid) => { const x = PROJECTS.find((q) => q.id === pid); return x ? splitName(x.name)[1] || x.name : pid; },
+  async gotoPlan(pid, n) {
+    document.querySelector('.viewtabs button[data-view="track"]').click();
+    if (!P || P.id !== pid) await switchProject(pid);
+    if (nodes[n]) { sel.clear(); sel.add(n); paint(); renderPanel(); }
+  },
 });
 
 boot();

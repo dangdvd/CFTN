@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="64x64" href="img/favicon-64.png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=20261203d">
+<link rel="stylesheet" href="css/style.css?v=20261204a">
 </head>
 <body>
 
@@ -44,6 +44,7 @@
       <button data-view="track" class="on" title="Tô màu và cập nhật tiến độ từng cấu kiện">Theo dõi</button>
       <button data-view="week" title="Khoanh vùng lập kế hoạch tuần tới và báo cáo tuần vừa xong">📅 Kế hoạch – Báo cáo tuần</button>
       <button data-view="acc" title="Ghi nhận nghiệm thu công tác cho từng cấu kiện, kèm biên bản và ảnh">✅ Nghiệm thu</button>
+      <button data-view="m3d" title="Xem mô hình 3D (IFC) của nhà, tô màu theo tiến độ trên các mặt bằng">🧊 Mô hình 3D</button>
     </span>
     <span class="sep trk"></span>
     <label class="noacc trk"><span class="lbl">Từ ngày</span> <input type="date" id="from" title="Để trống: xem lũy kế. Chọn ngày: xem sản lượng trong khoảng Từ ngày – Đến ngày"></label>
@@ -97,10 +98,22 @@
       <div class="zoom"><button id="zin" title="Phóng to">+</button><button id="zout" title="Thu nhỏ">−</button><button id="zfit" title="Vừa màn hình">⤢</button></div>
       <div class="hint">Lăn chuột để phóng to · kéo để di chuyển · bấm vào cấu kiện để xem/cập nhật</div>
     </div>
+    <div id="m3wrap">
+      <div id="m3view"></div>
+      <div class="m3tools">
+        <button id="m3multi" title="Bấm lần lượt nhiều cấu kiện">☐ Chọn nhiều</button>
+        <button id="m3box" title="Kéo khung để chọn: trái→phải chọn cấu kiện nằm trọn, phải→trái chọn cấu kiện chạm khung">⬚ Quét chọn</button>
+        <button id="m3clear">Bỏ chọn</button>
+        <button id="m3fit" title="Vừa màn hình / phóng tới cấu kiện đang chọn">⤢</button>
+        <button id="m3png" title="Tải ảnh khung nhìn">🖼</button>
+      </div>
+      <div id="m3legend" class="m3legend"></div>
+    </div>
     <aside id="aside">
       <div id="handle" class="handle"><i class="grip"></i><span id="handleText">Chi tiết & tổng hợp</span><span id="handleArrow">▲</span></div>
       <div id="panel" class="sec trksec"></div>
       <div id="wksec" class="sec"></div>
+      <div id="m3sec" class="sec"></div>
       <div class="sec trksec noacc">
         <h2>Tổng hợp (<span id="statDate"></span>)</h2>
         <table class="stats" id="stats"></table>
@@ -135,6 +148,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=20261203d"></script>
+<script type="module" src="js/app.js?v=20261204a"></script>
 </body>
 </html>

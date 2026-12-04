@@ -78,6 +78,16 @@ service cloud.firestore {
           && request.resource.data.h.size() <= 30;
       }
 
+      // Mô hình 3D của nhà (pid = "{nhà}-3d"): quản trị nhà tải lên / gán cấu kiện, người xem được đọc
+      match /models/{mid} {
+        allow read: if viewIn(pid);
+        allow write: if adminIn(pid);
+        match /c/{cid} {
+          allow read: if viewIn(pid);
+          allow write: if adminIn(pid);
+        }
+      }
+
       // Kế hoạch tuần & báo cáo tuần: weeks/w{ngày đầu tuần}, weeks/_cfg (khối lượng tổng theo công tác)
       match /weeks/{wid} {
         allow read: if viewIn(pid);

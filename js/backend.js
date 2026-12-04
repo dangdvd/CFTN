@@ -152,3 +152,40 @@ export async function getNTImg(projectId, id) {
   return s.exists() ? s.data() : null;
 }
 export function delNTImg(projectId, id) { return F.deleteDoc(F.doc(db, "projects", projectId, "ntimg", id)); }
+
+// ---------- Mô hình 3D (IFC đã chuyển sang dạng hình khối gọn, nén gzip) ----------
+// projects/{nhà}-3d/models/{mid}: {name, file, size, n (số phần), at, by, byName, count, storeys, types, grids, lk: {guid: ["pid|n", …]}}
+// projects/{nhà}-3d/models/{mid}/c/{i}: {b: Bytes} – mỗi phần ≤ 900 KB (giới hạn 1 MB/tài liệu Firestore)
+const M3 = (house) => `${house}-3d`;
+const CHUNK = 900000;
+export async function listModels(house) {
+  const snap = await F.getDocs(F.collection(db, "projects", M3(house), "models"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.ready);
+}
+export async function addModel(house, meta, gz, onProgress) {
+  const id = newId(), n = Math.ceil(gz.length / CHUNK);
+  for (let i = 0; i < n; i++) {
+    onProgress && onProgress(i, n);
+    await F.setDoc(F.doc(db, "projects", M3(house), "models", id, "c", String(i)), { b: F.Bytes.fromUint8Array(gz.subarray(i * CHUNK, (i + 1) * CHUNK)) });
+  }
+  await F.setDoc(F.doc(db, "projects", M3(house), "models", id), { ...meta, n, ready: true });
+  return id;
+}
+export async function getModelGz(house, m) {
+  const parts = [];
+  for (let i = 0; i < m.n; i++) {
+    const s = await F.getDoc(F.doc(db, "projects", M3(house), "models", m.id, "c", String(i)));
+    if (!s.exists()) throw new Error("Thiếu phần " + (i + 1) + " của mô hình");
+    parts.push(s.data().b.toUint8Array());
+  }
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+export function saveModelLinks(house, mid, lk, by) {
+  return F.updateDoc(F.doc(db, "projects", M3(house), "models", mid), { lk, lkBy: by, lkAt: new Date().toISOString() });
+}
+export async function delModel(house, m) {
+  await F.deleteDoc(F.doc(db, "projects", M3(house), "models", m.id));
+  for (let i = 0; i < (m.n || 0); i++) { try { await F.deleteDoc(F.doc(db, "projects", M3(house), "models", m.id, "c", String(i))); } catch (e) { /* bỏ qua */ } }
+}
