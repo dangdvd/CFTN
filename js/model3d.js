@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204d";
+const V = "20261204e";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -149,18 +149,47 @@ export function initModel3D(ctx) {
       M.skipped = all.filter((x) => !use.includes(x));
       // gốc chung: tâm nhóm (giữ số nhỏ để không mất độ chính xác Float32)
       const ref = grp.length ? [0, 1, 2].map((i) => grp.reduce((s, x) => s + x.m.off[i], 0) / grp.length) : [0, 0, 0];
-      const parts = [];
-      for (let k = 0; k < use.length; k++) {
-        const { h, m } = use[k], all2 = use;
-        say(`Đang tải mô hình ${k + 1}/${all2.length}: ${m.name}…`);
-        const g = L.decodeGeom((await L.gunzip(await cachedGz(m, h))).buffer);
+      const label = (h, m) => `${ctx.houseName(h)} · ${m.name.replace(/^TNCOF\.01-24-3D-/, "")}`;
+      // Bản ghép sẵn lưu trong trình duyệt: mở lại không phải giải nén + ghép từng mô hình
+      const mkey = `https://cftn.local/m3d/all/${use.map((x) => x.m.id + "@" + (x.m.at || "") + "@" + (x.m.off || []).join(",")).join("|")}`.slice(0, 1800);
+      let cache = null, merged = null;
+      try { cache = await caches.open("cftn-3d-all"); const r = await cache.match(mkey), rl = await cache.match(mkey + "#lvl"); if (r && rl) { say("Đang mở bản ghép đã lưu…"); const lvl = await rl.json(); merged = { geom: L.decodeGeom((await L.gunzip(new Uint8Array(await r.arrayBuffer()))).buffer), lvl }; } } catch (e) { merged = null; }
+      let parts;
+      if (merged) {
+        merged.geom.elements.forEach((e, i) => (e.lvl = merged.lvl[i] || ""));
+        parts = use.map(({ h, m }) => ({ h, m, label: label(h, m) }));
+        M.parts = parts; M.geom = merged.geom;
+      } else {
+        // tải song song (4 mô hình một lúc), giải nén lần lượt
+        let done = 0; const gzs = new Array(use.length);
+        say(`Đang tải mô hình 0/${use.length}…`);
+        const q = use.map((x, k) => k);
+        await Promise.all([0, 1, 2, 3].map(async () => { while (q.length) { const k = q.shift(); gzs[k] = await cachedGz(use[k].m, use[k].h); say(`Đang tải mô hình ${++done}/${use.length}…`); } }));
         if (tok !== M.loadTok) return;
-        const d = Array.isArray(m.off) ? [m.off[0] - ref[0], m.off[1] - ref[1], m.off[2] - ref[2]] : [0, 0, 0];
-        parts.push({ h, m, g, d, label: `${ctx.houseName(h)} · ${m.name.replace(/^TNCOF\.01-24-3D-/, "")}` });
+        parts = [];
+        for (let k = 0; k < use.length; k++) {
+          const { h, m } = use[k];
+          say(`Đang giải nén ${k + 1}/${use.length}: ${m.name}…`);
+          await new Promise((r) => setTimeout(r, 0));
+          const g = L.decodeGeom((await L.gunzip(gzs[k])).buffer); gzs[k] = null;
+          if (tok !== M.loadTok) return;
+          const d = Array.isArray(m.off) ? [m.off[0] - ref[0], m.off[1] - ref[1], m.off[2] - ref[2]] : [0, 0, 0];
+          parts.push({ h, m, g, d, label: label(h, m) });
+        }
+        say("Đang ghép mô hình…");
+        await new Promise((r) => setTimeout(r, 10));
+        M.parts = parts; M.geom = mergeGeoms(parts);
+        parts.forEach((p) => (p.g = null));
+        // lưu bản ghép (chạy nền)
+        if (cache) (async () => {
+          try {
+            const gz = await L.gzip(L.encodeGeom(M.geom));
+            const old = await cache.keys(); for (const k of old) await cache.delete(k);
+            await cache.put(mkey + "#lvl", new Response(JSON.stringify(M.geom.elements.map((e) => e.lvl || ""))));
+            await cache.put(mkey, new Response(gz));
+          } catch (e) { /* bộ nhớ đầy: bỏ qua */ }
+        })();
       }
-      say("Đang ghép mô hình…");
-      await new Promise((r) => setTimeout(r, 10));
-      M.parts = parts; M.geom = mergeGeoms(parts);
       buildLinks();
       await loadPlans();
       if (tok !== M.loadTok) return;

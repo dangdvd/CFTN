@@ -172,12 +172,11 @@ export async function addModel(house, meta, gz, onProgress) {
   return id;
 }
 export async function getModelGz(house, m) {
-  const parts = [];
-  for (let i = 0; i < m.n; i++) {
+  const parts = await Promise.all(Array.from({ length: m.n }, async (_, i) => {
     const s = await F.getDoc(F.doc(db, "projects", M3(house), "models", m.id, "c", String(i)));
     if (!s.exists()) throw new Error("Thiếu phần " + (i + 1) + " của mô hình");
-    parts.push(s.data().b.toUint8Array());
-  }
+    return s.data().b.toUint8Array();
+  }));
   const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0;
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
