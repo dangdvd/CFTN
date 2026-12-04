@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204e";
+const V = "20261204f";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -132,8 +132,9 @@ export function initModel3D(ctx) {
     render(); say("Đang tải danh sách mô hình của mọi nhà…");
     try {
       const L = await lib(), seen = new Set(), all = [];
-      for (const h of ctx.houses()) {
-        let ms = []; try { ms = await ctx.be.listModels(h); } catch (e) { continue; }
+      const lists = await Promise.all(ctx.houses().map((h) => ctx.be.listModels(h).catch(() => [])));
+      for (const [hi, h] of ctx.houses().entries()) {
+        const ms = lists[hi];
         ms.sort((a, b) => (a.at || "").localeCompare(b.at || ""));
         for (const m of ms) { const k = (m.file || m.name).toLowerCase(); if (seen.has(k)) continue; seen.add(k); all.push({ h, m }); }
       }
@@ -150,16 +151,9 @@ export function initModel3D(ctx) {
       // gốc chung: tâm nhóm (giữ số nhỏ để không mất độ chính xác Float32)
       const ref = grp.length ? [0, 1, 2].map((i) => grp.reduce((s, x) => s + x.m.off[i], 0) / grp.length) : [0, 0, 0];
       const label = (h, m) => `${ctx.houseName(h)} · ${m.name.replace(/^TNCOF\.01-24-3D-/, "")}`;
-      // Bản ghép sẵn lưu trong trình duyệt: mở lại không phải giải nén + ghép từng mô hình
-      const mkey = `https://cftn.local/m3d/all/${use.map((x) => x.m.id + "@" + (x.m.at || "") + "@" + (x.m.off || []).join(",")).join("|")}`.slice(0, 1800);
-      let cache = null, merged = null;
-      try { cache = await caches.open("cftn-3d-all"); const r = await cache.match(mkey), rl = await cache.match(mkey + "#lvl"); if (r && rl) { say("Đang mở bản ghép đã lưu…"); const lvl = await rl.json(); merged = { geom: L.decodeGeom((await L.gunzip(new Uint8Array(await r.arrayBuffer()))).buffer), lvl }; } } catch (e) { merged = null; }
+      try { caches.delete("cftn-3d-all"); } catch (e) { /* bỏ bản ghép cũ */ }
       let parts;
-      if (merged) {
-        merged.geom.elements.forEach((e, i) => (e.lvl = merged.lvl[i] || ""));
-        parts = use.map(({ h, m }) => ({ h, m, label: label(h, m) }));
-        M.parts = parts; M.geom = merged.geom;
-      } else {
+      {
         // tải song song (4 mô hình một lúc), giải nén lần lượt
         let done = 0; const gzs = new Array(use.length);
         say(`Đang tải mô hình 0/${use.length}…`);
@@ -180,15 +174,6 @@ export function initModel3D(ctx) {
         await new Promise((r) => setTimeout(r, 10));
         M.parts = parts; M.geom = mergeGeoms(parts);
         parts.forEach((p) => (p.g = null));
-        // lưu bản ghép (chạy nền)
-        if (cache) (async () => {
-          try {
-            const gz = await L.gzip(L.encodeGeom(M.geom));
-            const old = await cache.keys(); for (const k of old) await cache.delete(k);
-            await cache.put(mkey + "#lvl", new Response(JSON.stringify(M.geom.elements.map((e) => e.lvl || ""))));
-            await cache.put(mkey, new Response(gz));
-          } catch (e) { /* bộ nhớ đầy: bỏ qua */ }
-        })();
       }
       buildLinks();
       await loadPlans();
