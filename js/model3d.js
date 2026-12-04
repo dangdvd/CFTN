@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204g";
+const V = "20261204h";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -39,6 +39,11 @@ export function initModel3D(ctx) {
   const isAdm = () => (M.all ? ctx.houses().every((h) => ctx.houseRole(h) === "admin") : ctx.houseRole(M.house) === "admin");
   const say = (t, ok) => { M.busy = t || ""; const e = $("m3msg"); if (e) { e.textContent = M.busy; e.className = "msg" + (ok ? " ok" : ""); } };
 
+  // Bỏ mô hình đang xem trước khi tải mô hình khác (điện thoại ít RAM)
+  function freeGeom() {
+    aux = null; M.geom = null; M.links = [];
+    if (M.viewer) { M.viewer.dispose(); M.viewer = null; const v = $("m3view"); if (v) v.innerHTML = ""; }
+  }
   // ---------- mở / đóng tab ----------
   async function setActive(on) {
     if (on === M.on) return;
@@ -54,6 +59,7 @@ export function initModel3D(ctx) {
 
   async function openHouse(h) {
     M.all = false; M.parts = []; M.storey = -1;
+    freeGeom();
     M.house = h; M.models = []; M.cur = null; M.geom = null; M.links = []; M.sel.clear(); M.report = null; M.maps = {}; M.plans = {};
     if (M.viewer) { M.viewer.dispose(); M.viewer = null; }
     render(); say("Đang tải danh sách mô hình…");
@@ -77,6 +83,7 @@ export function initModel3D(ctx) {
   async function openModel(id) {
     const m = M.models.find((x) => x.id === id); if (!m) return;
     const tok = ++M.loadTok;
+    freeGeom();
     M.cur = m; M.sel.clear(); M.report = null; render();
     say(`Đang tải mô hình (${(m.size / 1048576 || 0).toFixed(1)} MB)…`);
     try {
@@ -84,8 +91,13 @@ export function initModel3D(ctx) {
       const gz = await cachedGz(m);
       if (tok !== M.loadTok) return;
       say("Đang dựng hình…");
-      const raw = await L.gunzip(gz);
-      M.geom = L.decodeGeom(raw.buffer);
+      let g = L.decodeGeom((await L.gunzip(gz)).buffer);
+      if (M.lite && g.elements.length) { // bản nhẹ cho điện thoại
+        say("Đang dựng bản nhẹ…"); await new Promise((r) => setTimeout(r, 0));
+        const pc = liteOf(g, [0, 0, 0], 0, m.name, true), st = g.storeys; g = null;
+        g = joinPieces([pc]); g.storeys = st;
+      }
+      M.geom = g;
       buildLinks();
       await loadPlans();
       if (tok !== M.loadTok) return;
@@ -128,7 +140,7 @@ export function initModel3D(ctx) {
   // Bản nhẹ của một mô hình: bỏ đồ đạc/thiết bị/lan can và chi tiết nhỏ hơn 0,3 m; cấu kiện nhiều hơn 1500 tam giác
   // (mái tôn gấp, cửa chi tiết…) thay bằng khối hộp bao theo hướng của cấu kiện.
   const LITE_DROP = /^IFC(FURNITURE|FURNISHINGELEMENT|FLOWTERMINAL|SANITARYTERMINAL|LIGHTFIXTURE|FLOWSEGMENT|FLOWFITTING|FLOWCONTROLLER|FLOWMOVINGDEVICE|DISTRIBUTION\w*|ELECTRIC\w*|RAILING|SPACE|OPENINGELEMENT|ANNOTATION|VIRTUALELEMENT|DISCRETEACCESSORY|FASTENER|MECHANICALFASTENER|REINFORCING\w*)$/;
-  function liteOf(g, d, k, label) {
+  function liteOf(g, d, k, label, keepStorey) {
     const P = [], N = [], C = [], I = [], els = [];
     let nv = 0;
     for (let i = 0; i < g.elements.length; i++) {
@@ -171,7 +183,7 @@ export function initModel3D(ctx) {
         for (let t = i0; t < i0 + ni; t++) I.push(g.idx[t] - v0 + vs);
         nv += vn;
       }
-      els.push({ el: { ...e, storey: k, lvl: g.storeys[e.storey] ? g.storeys[e.storey].name : "" }, v: [vs, nv - vs, is, I.length - is], c: Array.from(g.colors.subarray(i * 4, i * 4 + 4)) });
+      els.push({ el: { ...e, storey: keepStorey ? e.storey : k, lvl: g.storeys[e.storey] ? g.storeys[e.storey].name : "" }, v: [vs, nv - vs, is, I.length - is], c: Array.from(g.colors.subarray(i * 4, i * 4 + 4)) });
     }
     const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     for (let v = 0; v < P.length; v += 3) for (let a = 0; a < 3; a++) { const x = P[v + a]; if (x < bb[a]) bb[a] = x; if (x > bb[a + 3]) bb[a + 3] = x; }
@@ -196,6 +208,7 @@ export function initModel3D(ctx) {
   async function openAll() {
     stopPlay();
     const tok = ++M.loadTok;
+    freeGeom();
     M.all = true; M.cur = null; M.geom = null; M.sel.clear(); M.report = null; M.storey = -1; M.type = ""; M.maps = {}; M.plans = {};
     render(); say("Đang tải danh sách mô hình của mọi nhà…");
     try {
@@ -353,7 +366,7 @@ export function initModel3D(ctx) {
   }
 
   // Hình học phụ trợ cho từng cấu kiện: tâm, trục chính (mặt bằng x-z), cao độ thấp nhất
-  let aux = null;
+  var aux = null;
   function elAux() {
     if (aux && aux.g === M.geom) return aux.a;
     const g = M.geom, n = g.elements.length, a = [];
@@ -712,6 +725,7 @@ export function initModel3D(ctx) {
       <label class="chk small"><input type="checkbox" id="m3rebar" checked> Bỏ cốt thép</label><input type="file" id="m3file" accept=".ifc" hidden></div>`;
     else if (!M.models.length) h += `<div class="empty">Nhà này chưa có mô hình 3D. Quản trị nhà tải file IFC lên tại đây.</div>`;
     }
+    if (!M.all) h += `<label class="chk small"><input type="checkbox" id="m3lite"${M.lite ? " checked" : ""}> Bản nhẹ (bỏ nội thất, thiết bị, chi tiết nhỏ – cho điện thoại)</label>`;
     h += `<div class="msg" id="m3msg">${esc(M.busy)}</div>`;
     if (g) {
       const types = [...new Set(g.elements.map((e) => e.type))].sort();
@@ -773,7 +787,7 @@ export function initModel3D(ctx) {
     on("m3model", "onchange", (e) => openModel(e.target.value));
     on("m3all", "onclick", () => { if (!M.all) openAll(); });
     on("m3one", "onclick", () => { if (M.all) openHouse(ctx.house()); });
-    on("m3lite", "onchange", (e) => { M.lite = e.target.checked; openAll(); });
+    on("m3lite", "onchange", (e) => { M.lite = e.target.checked; if (M.all) openAll(); else if (M.cur) openModel(M.cur.id); });
     on("m3pos", "onclick", () => { $("m3posfile").value = ""; $("m3posfile").click(); });
     on("m3posfile", "onchange", (e) => { if (e.target.files.length) updatePositions([...e.target.files]); });
     on("m3up", "onclick", () => { $("m3file").value = ""; $("m3file").click(); });
