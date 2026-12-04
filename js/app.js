@@ -1,6 +1,6 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261204k";
-import { initModel3D } from "./model3d.js?v=20261204k";
+import { initWeekly } from "./weekly.js?v=20261204l";
+import { initModel3D } from "./model3d.js?v=20261204l";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -21,6 +21,8 @@ const STEPS = [
   // Công tác của đoạn cống (cấu kiện có g.s): lưu ở ô 1 (ống không có bê tông lót)
   { name: "Lắp đặt ống",      color: "#0070C0", slot: 1 },
   { name: "Lắp đặt hố ga",    color: "#00A3A3", slot: 6 },
+  // Hố ga đúc sẵn tại bãi: làm song song, không phụ thuộc đào đất/bê tông lót (prj.parallel); lưu ở ô 4
+  { name: "Hố ga đúc sẵn",    color: "#00B050", slot: 4 },
 ];
 // Tên công tác có thể đặt riêng theo mặt bằng: prj.stepNames = {chỉ số: "tên"}
 const BASE_NAMES = STEPS.map((s) => s.name);
@@ -108,15 +110,22 @@ function stepsFor(prj, n) {
 }
 const dateOf = (d, i) => (d ? d[SLOT(i)] || null : null);
 // Công tác cao nhất (theo trình tự của cấu kiện) đã xong tới ngày asof; trả về chỉ số công tác + 1
+// Công tác làm song song (prj.parallel): ngày của nó không kéo theo các công tác đứng trước
+const isPar = (prj, i) => !!(prj && prj.parallel && prj.parallel.includes(i));
 function levelIn(prj, map, n, asof) {
-  const d = (map[n] && map[n].d) || [], st = stepsFor(prj, n);
-  for (let k = st.length - 1; k >= 0; k--) { const i = st[k], v = dateOf(d, i); if (v && (!asof || v <= asof)) return i + 1; }
+  const d = (map[n] && map[n].d) || [], st = stepsFor(prj, n), ok = (i) => { const v = dateOf(d, i); return v && (!asof || v <= asof); };
+  for (let k = st.length - 1; k >= 0; k--) {
+    const i = st[k]; if (!ok(i)) continue;
+    if (isPar(prj, i) && k > 0 && !ok(st[k - 1])) continue; // chỉ tính khi công tác đứng trước đã xong
+    return i + 1;
+  }
   return 0;
 }
 // Công tác s của cấu kiện n đã xong (tính cả các công tác đứng trước công tác cao nhất đã xong)
 function doneIn(prj, map, n, s, asof) {
-  const l = levelIn(prj, map, n, asof); if (!l) return false;
   const st = stepsFor(prj, n), k = st.indexOf(s);
+  if (k >= 0 && isPar(prj, s)) { const v = dateOf((map[n] && map[n].d) || [], s); if (v && (!asof || v <= asof)) return true; }
+  const l = levelIn(prj, map, n, asof); if (!l) return false;
   return k >= 0 && k <= st.indexOf(l - 1);
 }
 const cellWord = (prj) => ((prj || P).cellTypes ? "ô sàn" : "ô lấp đất");
@@ -153,7 +162,8 @@ function statsIn(prj, map, asof) {
   prj.geo.map((g) => g.n).concat((prj.cells || []).map((c) => c.n)).forEach((n) => {
     const l = levelIn(prj, map, n, asof), st = stepsFor(prj, n), kl = l ? st.indexOf(l - 1) : -1;
     // l là công tác cao nhất đã xong; các công tác đứng trước nó (theo trình tự) coi như đã xong
-    st.forEach((i, k) => { tot[i]++; if (k <= kl) cnt[i]++; });
+    const d = (map[n] && map[n].d) || [];
+    st.forEach((i, k) => { tot[i]++; if (k <= kl || (isPar(prj, i) && dateOf(d, i) && (!asof || dateOf(d, i) <= asof))) cnt[i]++; });
   });
   return { cnt, tot };
 }
@@ -249,7 +259,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261204k");
+    be = await import("./backend.js?v=20261204l");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
