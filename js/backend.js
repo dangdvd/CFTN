@@ -191,3 +191,14 @@ export async function delModel(house, m) {
   await F.deleteDoc(F.doc(db, "projects", M3(house), "models", m.id));
   for (let i = 0; i < (m.n || 0); i++) { try { await F.deleteDoc(F.doc(db, "projects", M3(house), "models", m.id, "c", String(i))); } catch (e) { /* bỏ qua */ } }
 }
+
+// Bản nhẹ toàn công trình (dùng cho điện thoại): projects/site-3d/models/lite
+export async function getLiteMeta() {
+  const s = await F.getDoc(F.doc(db, "projects", "site-3d", "models", "lite"));
+  return s.exists() ? s.data() : null;
+}
+export async function saveLite(meta, gz) {
+  const n = Math.ceil(gz.length / CHUNK);
+  for (let i = 0; i < n; i++) await F.setDoc(F.doc(db, "projects", "site-3d", "models", "lite", "c", String(i)), { b: F.Bytes.fromUint8Array(gz.subarray(i * CHUNK, (i + 1) * CHUNK)) });
+  await F.setDoc(F.doc(db, "projects", "site-3d", "models", "lite"), { ...meta, n, ready: true });
+}

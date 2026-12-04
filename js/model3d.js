@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204f";
+const V = "20261204g";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -28,7 +28,7 @@ export function initModel3D(ctx) {
     on: false, house: null, models: [], cur: null, geom: null, viewer: null, lib: null,
     maps: {}, plans: {}, links: [], sel: new Set(), multi: false, box: false,
     mode: "orig", view: "3d", storey: -1, type: "", cut: "", cutPos: 0.5, edges: false,
-    all: false, parts: [], skipped: [], date: todayStr(), playing: 0, busy: "", report: null, loadTok: 0,
+    all: false, lite: matchMedia("(pointer: coarse)").matches || innerWidth < 820, parts: [], skipped: [], date: todayStr(), playing: 0, busy: "", report: null, loadTok: 0,
   };
 
   // ---------- thư viện (tải khi mở tab lần đầu) ----------
@@ -125,6 +125,74 @@ export function initModel3D(ctx) {
     });
     return { elements, storeys, bbox: bb, pos, ranges, idx, nrm, colors, vcol };
   }
+  // Bản nhẹ của một mô hình: bỏ đồ đạc/thiết bị/lan can và chi tiết nhỏ hơn 0,3 m; cấu kiện nhiều hơn 1500 tam giác
+  // (mái tôn gấp, cửa chi tiết…) thay bằng khối hộp bao theo hướng của cấu kiện.
+  const LITE_DROP = /^IFC(FURNITURE|FURNISHINGELEMENT|FLOWTERMINAL|SANITARYTERMINAL|LIGHTFIXTURE|FLOWSEGMENT|FLOWFITTING|FLOWCONTROLLER|FLOWMOVINGDEVICE|DISTRIBUTION\w*|ELECTRIC\w*|RAILING|SPACE|OPENINGELEMENT|ANNOTATION|VIRTUALELEMENT|DISCRETEACCESSORY|FASTENER|MECHANICALFASTENER|REINFORCING\w*)$/;
+  function liteOf(g, d, k, label) {
+    const P = [], N = [], C = [], I = [], els = [];
+    let nv = 0;
+    for (let i = 0; i < g.elements.length; i++) {
+      const e = g.elements[i]; if (LITE_DROP.test(e.type)) continue;
+      const v0 = g.ranges[i * 4], vn = g.ranges[i * 4 + 1], i0 = g.ranges[i * 4 + 2], ni = g.ranges[i * 4 + 3];
+      if (!vn || !ni) continue;
+      let cx = 0, cz = 0, y0 = Infinity, y1 = -Infinity;
+      for (let v = v0; v < v0 + vn; v++) { cx += g.pos[v * 3]; cz += g.pos[v * 3 + 2]; const y = g.pos[v * 3 + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      cx /= vn; cz /= vn;
+      let xx = 0, xz = 0, zz = 0;
+      for (let v = v0; v < v0 + vn; v++) { const a = g.pos[v * 3] - cx, b = g.pos[v * 3 + 2] - cz; xx += a * a; xz += a * b; zz += b * b; }
+      const th = 0.5 * Math.atan2(2 * xz, xx - zz), ux = Math.cos(th), uz = Math.sin(th);
+      let lo = Infinity, hi = -Infinity, wl = Infinity, wh = -Infinity;
+      for (let v = v0; v < v0 + vn; v++) { const a = g.pos[v * 3] - cx, b = g.pos[v * 3 + 2] - cz, t = a * ux + b * uz, w = -a * uz + b * ux; if (t < lo) lo = t; if (t > hi) hi = t; if (w < wl) wl = w; if (w > wh) wh = w; }
+      if (Math.max(hi - lo, wh - wl, y1 - y0) < 0.3) continue;
+      const vs = nv, is = I.length;
+      if (ni / 3 > 1500) { // khối hộp
+        const c = g.colors.subarray(i * 4, i * 4 + 4), corner = (t, w, y) => [cx + ux * t - uz * w + d[0], y + d[1], cz + uz * t + ux * w + d[2]];
+        const faces = [[[lo, wl], [hi, wl], [hi, wh], [lo, wh]]];
+        const Q = [ // 6 mặt: [4 đỉnh], pháp tuyến
+          [[corner(lo, wl, y1), corner(hi, wl, y1), corner(hi, wh, y1), corner(lo, wh, y1)], [0, 127, 0]],
+          [[corner(lo, wh, y0), corner(hi, wh, y0), corner(hi, wl, y0), corner(lo, wl, y0)], [0, -127, 0]],
+          [[corner(lo, wl, y0), corner(hi, wl, y0), corner(hi, wl, y1), corner(lo, wl, y1)], [Math.round(uz * 127), 0, Math.round(-ux * 127)]],
+          [[corner(hi, wh, y0), corner(lo, wh, y0), corner(lo, wh, y1), corner(hi, wh, y1)], [Math.round(-uz * 127), 0, Math.round(ux * 127)]],
+          [[corner(lo, wh, y0), corner(lo, wl, y0), corner(lo, wl, y1), corner(lo, wh, y1)], [Math.round(-ux * 127), 0, Math.round(-uz * 127)]],
+          [[corner(hi, wl, y0), corner(hi, wh, y0), corner(hi, wh, y1), corner(hi, wl, y1)], [Math.round(ux * 127), 0, Math.round(uz * 127)]],
+        ];
+        void faces;
+        for (const [q, n] of Q) {
+          const b = nv;
+          for (const p of q) { P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); C.push(c[0], c[1], c[2], c[3] || 255); nv++; }
+          I.push(b, b + 1, b + 2, b, b + 2, b + 3, b, b + 2, b + 1, b, b + 3, b + 2); // hai mặt để không phụ thuộc chiều
+        }
+      } else {
+        for (let v = v0; v < v0 + vn; v++) {
+          P.push(g.pos[v * 3] + d[0], g.pos[v * 3 + 1] + d[1], g.pos[v * 3 + 2] + d[2]);
+          N.push(g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2]);
+          C.push(g.vcol[v * 4], g.vcol[v * 4 + 1], g.vcol[v * 4 + 2], g.vcol[v * 4 + 3]);
+        }
+        for (let t = i0; t < i0 + ni; t++) I.push(g.idx[t] - v0 + vs);
+        nv += vn;
+      }
+      els.push({ el: { ...e, storey: k, lvl: g.storeys[e.storey] ? g.storeys[e.storey].name : "" }, v: [vs, nv - vs, is, I.length - is], c: Array.from(g.colors.subarray(i * 4, i * 4 + 4)) });
+    }
+    const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let v = 0; v < P.length; v += 3) for (let a = 0; a < 3; a++) { const x = P[v + a]; if (x < bb[a]) bb[a] = x; if (x > bb[a + 3]) bb[a + 3] = x; }
+    return { pos: Float32Array.from(P), nrm: Int8Array.from(N), vcol: Uint8Array.from(C), idx: Uint32Array.from(I), els, bb, label };
+  }
+  function joinPieces(pcs) {
+    let nv = 0, ni = 0, ne = 0;
+    for (const p of pcs) { nv += p.pos.length / 3; ni += p.idx.length; ne += p.els.length; }
+    const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), vcol = new Uint8Array(nv * 4), idx = new Uint32Array(ni), ranges = new Uint32Array(ne * 4), colors = new Uint8Array(ne * 4);
+    const elements = [], storeys = [], bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    let v0 = 0, i0 = 0, e0 = 0;
+    for (const p of pcs) {
+      pos.set(p.pos, v0 * 3); nrm.set(p.nrm, v0 * 3); vcol.set(p.vcol, v0 * 4);
+      for (let t = 0; t < p.idx.length; t++) idx[i0 + t] = p.idx[t] + v0;
+      p.els.forEach((x, e) => { ranges.set([x.v[0] + v0, x.v[1], x.v[2] + i0, x.v[3]], (e0 + e) * 4); colors.set(x.c, (e0 + e) * 4); elements.push(x.el); });
+      for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], p.bb[a]); bb[a + 3] = Math.max(bb[a + 3], p.bb[a + 3]); }
+      storeys.push({ name: p.label, elev: 0 });
+      v0 += p.pos.length / 3; i0 += p.idx.length; e0 += p.els.length;
+    }
+    return { elements, storeys, bbox: bb, pos, ranges, idx, nrm, colors, vcol };
+  }
   async function openAll() {
     stopPlay();
     const tok = ++M.loadTok;
@@ -153,8 +221,38 @@ export function initModel3D(ctx) {
       const label = (h, m) => `${ctx.houseName(h)} · ${m.name.replace(/^TNCOF\.01-24-3D-/, "")}`;
       try { caches.delete("cftn-3d-all"); } catch (e) { /* bỏ bản ghép cũ */ }
       let parts;
-      {
-        // tải song song (4 mô hình một lúc), giải nén lần lượt
+      const dOf = (m) => (Array.isArray(m.off) ? [m.off[0] - ref[0], m.off[1] - ref[1], m.off[2] - ref[2]] : [0, 0, 0]);
+      const sig = use.map((x) => x.m.id + "@" + (x.m.at || "") + "@" + (x.m.off || []).join(",")).join("|");
+      if (M.lite) {
+        // ---- Bản nhẹ: bỏ nội thất/chi tiết nhỏ, cấu kiện quá nặng thay bằng khối hộp. Điện thoại dùng bản này.
+        parts = use.map(({ h, m }) => ({ h, m, label: label(h, m) }));
+        let geom = null;
+        try {
+          say("Đang tìm bản nhẹ đã lưu…");
+          const meta = await ctx.be.getLiteMeta();
+          if (meta && meta.sig === sig) {
+            say(`Đang tải bản nhẹ (${(meta.size / 1048576).toFixed(1)} MB)…`);
+            geom = L.decodeGeom((await L.gunzip(await cachedGz({ id: "lite", n: meta.n, at: meta.at }, "site"))).buffer);
+          }
+        } catch (e) { geom = null; }
+        if (!geom) {
+          const pcs = [];
+          for (let k = 0; k < use.length; k++) {
+            const { h, m } = use[k];
+            say(`Đang dựng bản nhẹ ${k + 1}/${use.length}: ${m.name}…`);
+            await new Promise((r) => setTimeout(r, 0));
+            let g = L.decodeGeom((await L.gunzip(await cachedGz(m, h))).buffer);
+            if (tok !== M.loadTok) return;
+            pcs.push(liteOf(g, dOf(m), k, label(h, m))); g = null;
+          }
+          geom = joinPieces(pcs);
+          if (isAdm()) (async () => { // lưu để điện thoại / lần sau tải thẳng bản nhẹ
+            try { const gz = await L.gzip(L.encodeGeom(geom)); await ctx.be.saveLite({ sig, size: gz.length, at: new Date().toISOString(), count: geom.elements.length }, gz); } catch (e) { console.warn(e); }
+          })();
+        }
+        M.parts = parts; M.geom = geom;
+      } else {
+        // ---- Đầy đủ: tải song song (4 mô hình một lúc), giải nén lần lượt
         let done = 0; const gzs = new Array(use.length);
         say(`Đang tải mô hình 0/${use.length}…`);
         const q = use.map((x, k) => k);
@@ -167,8 +265,7 @@ export function initModel3D(ctx) {
           await new Promise((r) => setTimeout(r, 0));
           const g = L.decodeGeom((await L.gunzip(gzs[k])).buffer); gzs[k] = null;
           if (tok !== M.loadTok) return;
-          const d = Array.isArray(m.off) ? [m.off[0] - ref[0], m.off[1] - ref[1], m.off[2] - ref[2]] : [0, 0, 0];
-          parts.push({ h, m, g, d, label: label(h, m) });
+          parts.push({ h, m, g, d: dOf(m), label: label(h, m) });
         }
         say("Đang ghép mô hình…");
         await new Promise((r) => setTimeout(r, 10));
@@ -606,6 +703,7 @@ export function initModel3D(ctx) {
     if (M.all) {
       h += `<h2>Mô hình 3D – Toàn công trình</h2><div class="small muted">${M.parts.length} mô hình, ${g ? g.elements.length : 0} cấu kiện. Mô hình trùng tên file ở nhiều nhà chỉ hiện một lần.</div>`;
       if ((M.skipped || []).length) h += `<details class="note small"><summary>${M.skipped.length} mô hình khác hệ toạ độ nên không ghép</summary>${M.skipped.map((x) => esc(x.m.name.replace(/^TNCOF\.01-24-3D-/, ""))).join(", ")}<br>Các file này được xuất theo toạ độ nội bộ, cách nhóm mô hình chính hơn 3 km. Xem riêng trong từng nhà, hoặc xuất lại IFC theo toạ độ chung (shared coordinates).</details>`;
+      h += `<label class="chk small"><input type="checkbox" id="m3lite"${M.lite ? " checked" : ""}> Bản nhẹ (bỏ nội thất, thiết bị, lan can, chi tiết nhỏ – dùng cho điện thoại)</label>`;
       if (adm) h += `<div class="m3row"><button id="m3pos" title="Chọn các file IFC đã tải lên để đọc lại vị trí gốc (không tải lại hình)">📍 Cập nhật vị trí từ file IFC</button><input type="file" id="m3posfile" accept=".ifc" multiple hidden></div>`;
     } else {
     h += `<h2>Mô hình 3D – ${esc(ctx.houseName(M.house))}</h2>`;
@@ -675,6 +773,7 @@ export function initModel3D(ctx) {
     on("m3model", "onchange", (e) => openModel(e.target.value));
     on("m3all", "onclick", () => { if (!M.all) openAll(); });
     on("m3one", "onclick", () => { if (M.all) openHouse(ctx.house()); });
+    on("m3lite", "onchange", (e) => { M.lite = e.target.checked; openAll(); });
     on("m3pos", "onclick", () => { $("m3posfile").value = ""; $("m3posfile").click(); });
     on("m3posfile", "onchange", (e) => { if (e.target.files.length) updatePositions([...e.target.files]); });
     on("m3up", "onclick", () => { $("m3file").value = ""; $("m3file").click(); });
