@@ -27,7 +27,7 @@ export function initModel3D(ctx) {
   const M = {
     on: false, house: null, models: [], cur: null, geom: null, viewer: null, lib: null,
     maps: {}, plans: {}, links: [], sel: new Set(), multi: false, box: false,
-    mode: "prog", view: "3d", storey: -1, type: "", cut: "", cutPos: 0.5, edges: false,
+    mode: "orig", view: "3d", storey: -1, type: "", cut: "", cutPos: 0.5, edges: false,
     date: todayStr(), playing: 0, busy: "", report: null, loadTok: 0,
   };
 
@@ -45,8 +45,9 @@ export function initModel3D(ctx) {
     M.on = on;
     $("app").classList.toggle("m3d", on);
     if (!on) { stopPlay(); return; }
+    M.mode = "orig"; // mỗi lần mở tab: hiện màu gốc mô hình
     const h = ctx.house();
-    if (h !== M.house) await openHouse(h); else { render(); if (M.viewer) M.viewer.fit(); }
+    if (h !== M.house) await openHouse(h); else { paint(); render(); if (M.viewer) M.viewer.fit(); }
   }
   async function onHouse() { if (M.on && ctx.house() !== M.house) await openHouse(ctx.house()); }
 
