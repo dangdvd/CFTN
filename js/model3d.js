@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204h";
+const V = "20261204i";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -141,11 +141,12 @@ export function initModel3D(ctx) {
   // (mái tôn gấp, cửa chi tiết…) thay bằng khối hộp bao theo hướng của cấu kiện.
   const LITE_DROP = /^IFC(FURNITURE|FURNISHINGELEMENT|FLOWTERMINAL|SANITARYTERMINAL|LIGHTFIXTURE|FLOWSEGMENT|FLOWFITTING|FLOWCONTROLLER|FLOWMOVINGDEVICE|DISTRIBUTION\w*|ELECTRIC\w*|RAILING|SPACE|OPENINGELEMENT|ANNOTATION|VIRTUALELEMENT|DISCRETEACCESSORY|FASTENER|MECHANICALFASTENER|REINFORCING\w*)$/;
   function liteOf(g, d, k, label, keepStorey) {
-    const P = [], N = [], C = [], I = [], els = [];
-    let nv = 0;
+    // lượt 1: chọn cấu kiện giữ lại, tính khung hướng; lượt 2: chép vào mảng có kích thước đúng (tiết kiệm RAM)
+    const keep = [];
+    let NV = 0, NI = 0;
     for (let i = 0; i < g.elements.length; i++) {
       const e = g.elements[i]; if (LITE_DROP.test(e.type)) continue;
-      const v0 = g.ranges[i * 4], vn = g.ranges[i * 4 + 1], i0 = g.ranges[i * 4 + 2], ni = g.ranges[i * 4 + 3];
+      const v0 = g.ranges[i * 4], vn = g.ranges[i * 4 + 1], ni = g.ranges[i * 4 + 3];
       if (!vn || !ni) continue;
       let cx = 0, cz = 0, y0 = Infinity, y1 = -Infinity;
       for (let v = v0; v < v0 + vn; v++) { cx += g.pos[v * 3]; cz += g.pos[v * 3 + 2]; const y = g.pos[v * 3 + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -156,38 +157,46 @@ export function initModel3D(ctx) {
       let lo = Infinity, hi = -Infinity, wl = Infinity, wh = -Infinity;
       for (let v = v0; v < v0 + vn; v++) { const a = g.pos[v * 3] - cx, b = g.pos[v * 3 + 2] - cz, t = a * ux + b * uz, w = -a * uz + b * ux; if (t < lo) lo = t; if (t > hi) hi = t; if (w < wl) wl = w; if (w > wh) wh = w; }
       if (Math.max(hi - lo, wh - wl, y1 - y0) < 0.3) continue;
-      const vs = nv, is = I.length;
-      if (ni / 3 > 1500) { // khối hộp
-        const c = g.colors.subarray(i * 4, i * 4 + 4), corner = (t, w, y) => [cx + ux * t - uz * w + d[0], y + d[1], cz + uz * t + ux * w + d[2]];
-        const faces = [[[lo, wl], [hi, wl], [hi, wh], [lo, wh]]];
-        const Q = [ // 6 mặt: [4 đỉnh], pháp tuyến
-          [[corner(lo, wl, y1), corner(hi, wl, y1), corner(hi, wh, y1), corner(lo, wh, y1)], [0, 127, 0]],
-          [[corner(lo, wh, y0), corner(hi, wh, y0), corner(hi, wl, y0), corner(lo, wl, y0)], [0, -127, 0]],
-          [[corner(lo, wl, y0), corner(hi, wl, y0), corner(hi, wl, y1), corner(lo, wl, y1)], [Math.round(uz * 127), 0, Math.round(-ux * 127)]],
-          [[corner(hi, wh, y0), corner(lo, wh, y0), corner(lo, wh, y1), corner(hi, wh, y1)], [Math.round(-uz * 127), 0, Math.round(ux * 127)]],
-          [[corner(lo, wh, y0), corner(lo, wl, y0), corner(lo, wl, y1), corner(lo, wh, y1)], [Math.round(-ux * 127), 0, Math.round(-uz * 127)]],
-          [[corner(hi, wl, y0), corner(hi, wh, y0), corner(hi, wh, y1), corner(hi, wl, y1)], [Math.round(ux * 127), 0, Math.round(uz * 127)]],
+      const box = ni / 3 > 1500;
+      keep.push({ i, box, cx, cz, ux, uz, lo, hi, wl, wh, y0, y1 });
+      NV += box ? 24 : vn; NI += box ? 72 : ni;
+    }
+    const pos = new Float32Array(NV * 3), nrm = new Int8Array(NV * 3), vcol = new Uint8Array(NV * 4), idx = new Uint32Array(NI), els = [];
+    const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    let nv = 0, ni2 = 0;
+    const put = (x, y, z, n0, n1, n2, c0, c1, c2, c3) => {
+      pos[nv * 3] = x; pos[nv * 3 + 1] = y; pos[nv * 3 + 2] = z; nrm[nv * 3] = n0; nrm[nv * 3 + 1] = n1; nrm[nv * 3 + 2] = n2;
+      vcol[nv * 4] = c0; vcol[nv * 4 + 1] = c1; vcol[nv * 4 + 2] = c2; vcol[nv * 4 + 3] = c3;
+      if (x < bb[0]) bb[0] = x; if (y < bb[1]) bb[1] = y; if (z < bb[2]) bb[2] = z; if (x > bb[3]) bb[3] = x; if (y > bb[4]) bb[4] = y; if (z > bb[5]) bb[5] = z;
+      nv++;
+    };
+    for (const q of keep) {
+      const i = q.i, e = g.elements[i], v0 = g.ranges[i * 4], vn = g.ranges[i * 4 + 1], i0 = g.ranges[i * 4 + 2], ni = g.ranges[i * 4 + 3];
+      const vs = nv, is = ni2;
+      if (q.box) {
+        const { cx, cz, ux, uz, lo, hi, wl, wh, y0, y1 } = q, c = g.colors.subarray(i * 4, i * 4 + 4);
+        const P = (t, w, y) => [cx + ux * t - uz * w + d[0], y + d[1], cz + uz * t + ux * w + d[2]];
+        const r = (x) => Math.round(x * 127);
+        const Q = [
+          [[P(lo, wl, y1), P(hi, wl, y1), P(hi, wh, y1), P(lo, wh, y1)], [0, 127, 0]],
+          [[P(lo, wh, y0), P(hi, wh, y0), P(hi, wl, y0), P(lo, wl, y0)], [0, -127, 0]],
+          [[P(lo, wl, y0), P(hi, wl, y0), P(hi, wl, y1), P(lo, wl, y1)], [r(uz), 0, r(-ux)]],
+          [[P(hi, wh, y0), P(lo, wh, y0), P(lo, wh, y1), P(hi, wh, y1)], [r(-uz), 0, r(ux)]],
+          [[P(lo, wh, y0), P(lo, wl, y0), P(lo, wl, y1), P(lo, wh, y1)], [r(-ux), 0, r(-uz)]],
+          [[P(hi, wl, y0), P(hi, wh, y0), P(hi, wh, y1), P(hi, wl, y1)], [r(ux), 0, r(uz)]],
         ];
-        void faces;
-        for (const [q, n] of Q) {
+        for (const [fq, n] of Q) {
           const b = nv;
-          for (const p of q) { P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); C.push(c[0], c[1], c[2], c[3] || 255); nv++; }
-          I.push(b, b + 1, b + 2, b, b + 2, b + 3, b, b + 2, b + 1, b, b + 3, b + 2); // hai mặt để không phụ thuộc chiều
+          for (const p of fq) put(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], c[3] || 255);
+          for (const t of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) idx[ni2++] = b + t; // hai mặt
         }
       } else {
-        for (let v = v0; v < v0 + vn; v++) {
-          P.push(g.pos[v * 3] + d[0], g.pos[v * 3 + 1] + d[1], g.pos[v * 3 + 2] + d[2]);
-          N.push(g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2]);
-          C.push(g.vcol[v * 4], g.vcol[v * 4 + 1], g.vcol[v * 4 + 2], g.vcol[v * 4 + 3]);
-        }
-        for (let t = i0; t < i0 + ni; t++) I.push(g.idx[t] - v0 + vs);
-        nv += vn;
+        for (let v = v0; v < v0 + vn; v++) put(g.pos[v * 3] + d[0], g.pos[v * 3 + 1] + d[1], g.pos[v * 3 + 2] + d[2], g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2], g.vcol[v * 4], g.vcol[v * 4 + 1], g.vcol[v * 4 + 2], g.vcol[v * 4 + 3]);
+        for (let t = i0; t < i0 + ni; t++) idx[ni2++] = g.idx[t] - v0 + vs;
       }
-      els.push({ el: { ...e, storey: keepStorey ? e.storey : k, lvl: g.storeys[e.storey] ? g.storeys[e.storey].name : "" }, v: [vs, nv - vs, is, I.length - is], c: Array.from(g.colors.subarray(i * 4, i * 4 + 4)) });
+      els.push({ el: { ...e, storey: keepStorey ? e.storey : k, lvl: g.storeys[e.storey] ? g.storeys[e.storey].name : "" }, v: [vs, nv - vs, is, ni2 - is], c: Array.from(g.colors.subarray(i * 4, i * 4 + 4)) });
     }
-    const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let v = 0; v < P.length; v += 3) for (let a = 0; a < 3; a++) { const x = P[v + a]; if (x < bb[a]) bb[a] = x; if (x > bb[a + 3]) bb[a + 3] = x; }
-    return { pos: Float32Array.from(P), nrm: Int8Array.from(N), vcol: Uint8Array.from(C), idx: Uint32Array.from(I), els, bb, label };
+    return { pos, nrm, vcol, idx, els, bb, label };
   }
   function joinPieces(pcs) {
     let nv = 0, ni = 0, ne = 0;
