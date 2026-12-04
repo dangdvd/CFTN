@@ -323,3 +323,5 @@ h3.nth{font-size:13px;margin:14px 0 6px;color:#1f3b63}
 .sweep.cross{border-style:dashed;border-color:#22c55e;background:rgba(34,197,94,.12)}
 .scalebar{position:absolute;right:12px;bottom:34px;z-index:2;border:2px solid #1f2933;border-top:0;font:600 12px/1 system-ui,sans-serif;color:#1f2933;text-align:center;padding:0 0 4px;pointer-events:none;text-shadow:0 0 3px #fff,0 0 3px #fff}
 @media (max-width:820px){#m3wrap{position:absolute;inset:0;padding-bottom:58px}}
+.m3seg{display:flex;margin-bottom:8px}.m3seg button{flex:1;border-radius:0}.m3seg button:first-child{border-radius:7px 0 0 7px}.m3seg button:last-child{border-radius:0 7px 7px 0;margin-left:-1px}
+.m3seg button.on{background:#2563eb;color:#fff;border-color:#2563eb}

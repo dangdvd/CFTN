@@ -1,6 +1,6 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261204b";
-import { initModel3D } from "./model3d.js?v=20261204b";
+import { initWeekly } from "./weekly.js?v=20261204c";
+import { initModel3D } from "./model3d.js?v=20261204c";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -249,7 +249,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261204b");
+    be = await import("./backend.js?v=20261204c");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -1629,6 +1629,7 @@ const M3 = initModel3D({
   house: () => houseKey(P.id),
   houseName: (h) => { const x = PROJECTS.find((q) => houseKey(q.id) === h); return x ? splitName(x.name)[0] : h; },
   plansOfHouse: (h) => PROJECTS.filter((x) => houseKey(x.id) === h),
+  houses: () => [...new Set(PROJECTS.map((x) => houseKey(x.id)))],
   planName: (pid) => { const x = PROJECTS.find((q) => q.id === pid); return x ? splitName(x.name)[1] || x.name : pid; },
   async gotoPlan(pid, n) {
     document.querySelector('.viewtabs button[data-view="track"]').click();

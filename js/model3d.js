@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204a";
+const V = "20261204c";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -28,7 +28,7 @@ export function initModel3D(ctx) {
     on: false, house: null, models: [], cur: null, geom: null, viewer: null, lib: null,
     maps: {}, plans: {}, links: [], sel: new Set(), multi: false, box: false,
     mode: "orig", view: "3d", storey: -1, type: "", cut: "", cutPos: 0.5, edges: false,
-    date: todayStr(), playing: 0, busy: "", report: null, loadTok: 0,
+    all: false, parts: [], date: todayStr(), playing: 0, busy: "", report: null, loadTok: 0,
   };
 
   // ---------- thư viện (tải khi mở tab lần đầu) ----------
@@ -36,7 +36,7 @@ export function initModel3D(ctx) {
     if (!M.lib) M.lib = await import(`./bim/viewer.js?v=${V}`);
     return M.lib;
   }
-  const isAdm = () => ctx.houseRole(M.house) === "admin";
+  const isAdm = () => (M.all ? ctx.houses().every((h) => ctx.houseRole(h) === "admin") : ctx.houseRole(M.house) === "admin");
   const say = (t, ok) => { M.busy = t || ""; const e = $("m3msg"); if (e) { e.textContent = M.busy; e.className = "msg" + (ok ? " ok" : ""); } };
 
   // ---------- mở / đóng tab ----------
@@ -47,11 +47,13 @@ export function initModel3D(ctx) {
     if (!on) { stopPlay(); return; }
     M.mode = "orig"; // mỗi lần mở tab: hiện màu gốc mô hình
     const h = ctx.house();
-    if (h !== M.house) await openHouse(h); else { paint(); render(); if (M.viewer) M.viewer.fit(); }
+    if (M.all) { paint(); render(); if (M.viewer) M.viewer.fit(); }
+    else if (h !== M.house) await openHouse(h); else { paint(); render(); if (M.viewer) M.viewer.fit(); }
   }
-  async function onHouse() { if (M.on && ctx.house() !== M.house) await openHouse(ctx.house()); }
+  async function onHouse() { if (M.on && !M.all && ctx.house() !== M.house) await openHouse(ctx.house()); }
 
   async function openHouse(h) {
+    M.all = false; M.parts = []; M.storey = -1;
     M.house = h; M.models = []; M.cur = null; M.geom = null; M.links = []; M.sel.clear(); M.report = null; M.maps = {}; M.plans = {};
     if (M.viewer) { M.viewer.dispose(); M.viewer = null; }
     render(); say("Đang tải danh sách mô hình…");
@@ -64,11 +66,11 @@ export function initModel3D(ctx) {
   }
 
   // ---------- tải mô hình ----------
-  async function cachedGz(m) {
-    const key = `https://cftn.local/m3d/${M.house}/${m.id}/${m.at || ""}`;
+  async function cachedGz(m, house = M.house) {
+    const key = `https://cftn.local/m3d/${house}/${m.id}/${m.at || ""}`;
     let cache = null;
     try { cache = await caches.open("cftn-3d"); const r = await cache.match(key); if (r) return new Uint8Array(await r.arrayBuffer()); } catch (e) { cache = null; }
-    const gz = await ctx.be.getModelGz(M.house, m);
+    const gz = await ctx.be.getModelGz(house, m);
     try { if (cache) await cache.put(key, new Response(gz)); } catch (e) { /* bộ nhớ đầy: bỏ qua */ }
     return gz;
   }
@@ -95,6 +97,102 @@ export function initModel3D(ctx) {
       render();
     } catch (e) { console.error(e); say("Không mở được mô hình: " + (e.message || e)); }
   }
+  // ---------- Toàn công trình: ghép mô hình của mọi nhà theo vị trí gốc trong file IFC ----------
+  function mergeGeoms(list) {
+    let nv = 0, ni = 0, ne = 0;
+    for (const x of list) { nv += x.g.pos.length / 3; ni += x.g.idx.length; ne += x.g.elements.length; }
+    const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), vcol = new Uint8Array(nv * 4), idx = new Uint32Array(ni);
+    const ranges = new Uint32Array(ne * 4), colors = new Uint8Array(ne * 4), elements = [], storeys = [];
+    const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    let v0 = 0, i0 = 0, e0 = 0;
+    list.forEach((x, k) => {
+      const g = x.g, n = g.pos.length / 3, [dx, dy, dz] = x.d;
+      for (let v = 0; v < n; v++) {
+        const X = g.pos[v * 3] + dx, Y = g.pos[v * 3 + 1] + dy, Z = g.pos[v * 3 + 2] + dz;
+        pos[(v0 + v) * 3] = X; pos[(v0 + v) * 3 + 1] = Y; pos[(v0 + v) * 3 + 2] = Z;
+      }
+      for (let a = 0; a < 3; a++) { bb[a] = Math.min(bb[a], g.bbox[a] + x.d[a]); bb[a + 3] = Math.max(bb[a + 3], g.bbox[a + 3] + x.d[a]); }
+      nrm.set(g.nrm.subarray(0, n * 3), v0 * 3); vcol.set(g.vcol.subarray(0, n * 4), v0 * 4);
+      for (let t = 0; t < g.idx.length; t++) idx[i0 + t] = g.idx[t] + v0;
+      for (let e = 0; e < g.elements.length; e++) {
+        ranges[(e0 + e) * 4] = g.ranges[e * 4] + v0; ranges[(e0 + e) * 4 + 1] = g.ranges[e * 4 + 1];
+        ranges[(e0 + e) * 4 + 2] = g.ranges[e * 4 + 2] + i0; ranges[(e0 + e) * 4 + 3] = g.ranges[e * 4 + 3];
+        const el = g.elements[e]; elements.push({ ...el, storey: k, lvl: g.storeys[el.storey] ? g.storeys[el.storey].name : "" });
+      }
+      colors.set(g.colors, e0 * 4);
+      storeys.push({ name: x.label, elev: 0 });
+      v0 += n; i0 += g.idx.length; e0 += g.elements.length;
+    });
+    return { elements, storeys, bbox: bb, pos, ranges, idx, nrm, colors, vcol };
+  }
+  async function openAll() {
+    stopPlay();
+    const tok = ++M.loadTok;
+    M.all = true; M.cur = null; M.geom = null; M.sel.clear(); M.report = null; M.storey = -1; M.type = ""; M.maps = {}; M.plans = {};
+    render(); say("Đang tải danh sách mô hình của mọi nhà…");
+    try {
+      const L = await lib(), seen = new Set(), all = [];
+      for (const h of ctx.houses()) {
+        let ms = []; try { ms = await ctx.be.listModels(h); } catch (e) { continue; }
+        ms.sort((a, b) => (a.at || "").localeCompare(b.at || ""));
+        for (const m of ms) { const k = (m.file || m.name).toLowerCase(); if (seen.has(k)) continue; seen.add(k); all.push({ h, m }); }
+      }
+      if (!all.length) { say("Chưa có mô hình nào."); render(); return; }
+      const withOff = all.filter((x) => Array.isArray(x.m.off));
+      // gốc chung: vị trí của mô hình đầu tiên có toạ độ (giữ số nhỏ để không mất độ chính xác Float32)
+      const ref = withOff.length ? withOff[0].m.off : [0, 0, 0];
+      const parts = [];
+      for (let k = 0; k < all.length; k++) {
+        const { h, m } = all[k];
+        say(`Đang tải mô hình ${k + 1}/${all.length}: ${m.name}…`);
+        const g = L.decodeGeom((await L.gunzip(await cachedGz(m, h))).buffer);
+        if (tok !== M.loadTok) return;
+        const d = Array.isArray(m.off) ? [m.off[0] - ref[0], m.off[1] - ref[1], m.off[2] - ref[2]] : [0, 0, 0];
+        parts.push({ h, m, g, d, label: `${ctx.houseName(h)} · ${m.name.replace(/^TNCOF\.01-24-3D-/, "")}` });
+      }
+      say("Đang ghép mô hình…");
+      await new Promise((r) => setTimeout(r, 10));
+      M.parts = parts; M.geom = mergeGeoms(parts);
+      buildLinks();
+      await loadPlans();
+      if (tok !== M.loadTok) return;
+      ensureViewer(); M.viewer.load(M.geom); M.viewer.setEdges(M.edges);
+      applyView(); applyVisible(); paint();
+      const miss = parts.filter((x) => !Array.isArray(x.m.off)).length;
+      say(miss ? `${miss}/${parts.length} mô hình chưa có vị trí gốc nên đang nằm ở gốc toạ độ – bấm "📍 Cập nhật vị trí" và chọn lại các file IFC đó.` : "");
+      render();
+    } catch (e) { console.error(e); say("Không ghép được mô hình: " + (e.message || e)); }
+  }
+  // Đọc lại vị trí gốc từ file IFC (không tải lại hình): khớp theo tên file
+  function ifcOffset(file) {
+    return file.arrayBuffer().then((buf) => new Promise((ok, bad) => {
+      const w = new Worker(new URL(`./bim/ifc-worker.js?v=${V}`, import.meta.url), { type: "module" });
+      w.onmessage = (e) => { if (e.data.type === "off") { w.terminate(); ok(e.data.off); } else if (e.data.type === "error") { w.terminate(); bad(new Error(e.data.msg)); } };
+      w.onerror = (e) => { w.terminate(); bad(new Error(e.message || "Lỗi đọc IFC")); };
+      w.postMessage({ data: buf, mode: "off", wasm: new URL("../web-ifc/", import.meta.url).href }, [buf]);
+    }));
+  }
+  async function updatePositions(files) {
+    const key = (s) => String(s || "").toLowerCase().replace(/(\.ifc)+$/, "");
+    const map = new Map(); for (const p of M.parts) { const k = key(p.m.file || p.m.name); if (!map.has(k)) map.set(k, []); map.get(k).push(p); }
+    // mô hình trùng file ở nhà khác (vd PARABOL ở 2 nhà) cũng cập nhật
+    const extra = [];
+    for (const h of ctx.houses()) { try { for (const m of await ctx.be.listModels(h)) extra.push({ h, m }); } catch (e) { /* bỏ qua */ } }
+    let ok = 0; const none = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i], k = key(f.name), targets = extra.filter((x) => key(x.m.file || x.m.name) === k);
+      if (!targets.length) { none.push(f.name); continue; }
+      say(`Đang đọc vị trí ${i + 1}/${files.length}: ${f.name}…`);
+      try {
+        const off = (await ifcOffset(f)).map((x) => +x.toFixed(4));
+        for (const t of targets) { await ctx.be.updateModel(t.h, t.m.id, { off }); }
+        ok++;
+      } catch (e) { none.push(f.name + " (" + (e.message || e) + ")"); }
+    }
+    await openAll();
+    say(`Đã cập nhật vị trí ${ok}/${files.length} file.` + (none.length ? ` Không khớp: ${none.join(", ")}` : ""), !none.length);
+  }
+
   function ensureViewer() {
     if (M.viewer) return;
     const host = $("m3view"); host.innerHTML = "";
@@ -105,7 +203,7 @@ export function initModel3D(ctx) {
   }
   // Dữ liệu tiến độ của mọi mặt bằng trong nhà
   async function loadPlans() {
-    const list = ctx.plansOfHouse(M.house);
+    const list = M.all ? ctx.houses().flatMap((h) => ctx.plansOfHouse(h)) : ctx.plansOfHouse(M.house);
     await Promise.all(list.map(async (x) => {
       try {
         const prj = await ctx.loadProject(x.id);
@@ -118,6 +216,7 @@ export function initModel3D(ctx) {
 
   // ---------- gán cấu kiện 3D ↔ mặt bằng ----------
   function buildLinks() {
+    if (M.all) { M.links = M.geom.elements.map((e, i) => { const pt = M.parts[e.storey], lk = (pt && pt.m.lk) || {}; return (lk[e.guid] || []).map((s) => { const k = s.indexOf("|"); return { pid: s.slice(0, k), n: s.slice(k + 1) }; }); }); return; }
     const lk = (M.cur && M.cur.lk) || {};
     M.links = M.geom.elements.map((e) => (lk[e.guid] || []).map((s) => { const k = s.indexOf("|"); return { pid: s.slice(0, k), n: s.slice(k + 1) }; }));
   }
@@ -416,6 +515,7 @@ export function initModel3D(ctx) {
         name: file.name.replace(/\.ifc$/i, ""), file: file.name, size: res.gz.length, ifcSize: file.size,
         count: res.elementCount, storeys: res.storeys.map((s) => s.name), types: res.types,
         grids: res.grids.map((g) => ({ tag: g.tag, a: g.a.map((x) => +x.toFixed(4)), b: g.b.map((x) => +x.toFixed(4)) })),
+        off: (res.off || [0, 0, 0]).map((x) => +x.toFixed(4)),
         by: me.uid, byName: me.name || me.email || "", at: new Date().toISOString(), lk: {},
       };
       const id = await ctx.be.addModel(M.house, meta, res.gz, (i, n) => say(`Đang lưu mô hình lên máy chủ: phần ${i + 1}/${n}…`));
@@ -480,16 +580,22 @@ export function initModel3D(ctx) {
   function render() {
     const s = $("m3sec"); if (!s || !M.on) return;
     const g = M.geom, adm = isAdm();
-    let h = `<h2>Mô hình 3D – ${esc(ctx.houseName(M.house))}</h2>`;
+    let h = `<div class="seg m3seg"><button id="m3one"${M.all ? "" : ' class="on"'}>${esc(ctx.houseName(M.house))}</button><button id="m3all"${M.all ? ' class="on"' : ""} title="Ghép mô hình của mọi nhà theo vị trí trong file IFC">🌐 Toàn công trình</button></div>`;
+    if (M.all) {
+      h += `<h2>Mô hình 3D – Toàn công trình</h2><div class="small muted">${M.parts.length} mô hình, ${g ? g.elements.length : 0} cấu kiện. Mô hình trùng tên file ở nhiều nhà chỉ hiện một lần.</div>`;
+      if (adm) h += `<div class="m3row"><button id="m3pos" title="Chọn các file IFC đã tải lên để đọc lại vị trí gốc (không tải lại hình)">📍 Cập nhật vị trí từ file IFC</button><input type="file" id="m3posfile" accept=".ifc" multiple hidden></div>`;
+    } else {
+    h += `<h2>Mô hình 3D – ${esc(ctx.houseName(M.house))}</h2>`;
     h += `<label class="ntrow"><span>Mô hình</span><select id="m3model">${M.models.length ? M.models.map((m) => `<option value="${esc(m.id)}"${M.cur && m.id === M.cur.id ? " selected" : ""}>${esc(m.name)} · ${m.count} cấu kiện</option>`).join("") : `<option>— chưa có mô hình —</option>`}</select></label>`;
     if (adm) h += `<div class="m3row"><button id="m3up" class="primary">⬆ Tải mô hình IFC</button>${M.cur ? `<button id="m3del">Xoá mô hình</button>` : ""}
       <label class="chk small"><input type="checkbox" id="m3rebar" checked> Bỏ cốt thép</label><input type="file" id="m3file" accept=".ifc" hidden></div>`;
     else if (!M.models.length) h += `<div class="empty">Nhà này chưa có mô hình 3D. Quản trị nhà tải file IFC lên tại đây.</div>`;
+    }
     h += `<div class="msg" id="m3msg">${esc(M.busy)}</div>`;
     if (g) {
       const types = [...new Set(g.elements.map((e) => e.type))].sort();
       h += `<div class="m3grid">
-        <label class="ntrow"><span>Tầng</span><select id="m3storey"><option value="-1">Tất cả tầng</option>${g.storeys.map((x, i) => `<option value="${i}"${i === M.storey ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+        <label class="ntrow"><span>${M.all ? "Hạng mục" : "Tầng"}</span><select id="m3storey"><option value="-1">${M.all ? "Tất cả hạng mục" : "Tất cả tầng"}</option>${g.storeys.map((x, i) => `<option value="${i}"${i === M.storey ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
         <label class="ntrow"><span>Loại cấu kiện</span><select id="m3type"><option value="">Mọi loại</option>${types.map((t) => `<option value="${t}"${t === M.type ? " selected" : ""}>${esc(M.lib.typeVi(t))}</option>`).join("")}</select></label>
         <label class="ntrow"><span>Khung nhìn</span><select id="m3view2">${[["3d", "Phối cảnh 3D"], ["plan", "Mặt bằng"], ["front", "Mặt đứng trước"], ["back", "Mặt đứng sau"], ["left", "Mặt đứng trái"], ["right", "Mặt đứng phải"]].map(([v, t]) => `<option value="${v}"${v === M.view ? " selected" : ""}>${t}</option>`).join("")}</select></label>
         <label class="ntrow"><span>Mặt cắt</span><select id="m3cut">${[["", "Không cắt"], ["h", "Cắt ngang"], ["a", "Cắt dọc A-A"], ["b", "Cắt dọc B-B"]].map(([v, t]) => `<option value="${v}"${v === M.cut ? " selected" : ""}>${t}</option>`).join("")}</select></label>
@@ -504,7 +610,7 @@ export function initModel3D(ctx) {
       if (selL.length === 1) {
         const i = selL[0], e = g.elements[i];
         h += `<h3 class="nth">${esc(M.lib.typeVi(e.type))} ${esc(e.name || "")}</h3>
-          <div class="small muted">${esc(e.type)} · ${esc(g.storeys[e.storey] ? g.storeys[e.storey].name : "")} · ${esc(e.guid)}</div>
+          <div class="small muted">${esc(e.type)} · ${esc(g.storeys[e.storey] ? g.storeys[e.storey].name : "")}${e.lvl ? " · " + esc(e.lvl) : ""} · ${esc(e.guid)}</div>
           ${M.links[i].length ? M.links[i].map(linkInfo).join("") : `<div class="note">Chưa gán với cấu kiện mặt bằng nào.</div>`}`;
       } else if (selL.length > 1) {
         const nl = selL.filter((i) => M.links[i].length).length;
@@ -512,7 +618,7 @@ export function initModel3D(ctx) {
       } else {
         h += `<div class="empty small">Bấm vào cấu kiện để xem tiến độ. Giữ Ctrl/Shift để chọn thêm; giữ Shift rồi kéo để quét chọn (Alt để bỏ chọn).</div>`;
       }
-      if (adm && selL.length) {
+      if (adm && selL.length && !M.all) {
         const plans = Object.keys(M.plans);
         const pidSel = M.linkPid && M.plans[M.linkPid] ? M.linkPid : plans[0];
         h += `<div class="m3link"><div class="small muted">Gán ${selL.length} cấu kiện 3D đang chọn với cấu kiện mặt bằng:</div>
@@ -520,7 +626,7 @@ export function initModel3D(ctx) {
           <input id="m3lcomp" list="m3comps" placeholder="Tên cấu kiện, vd F5 (1-3/1-E)"><datalist id="m3comps">${pidSel ? compOptions(pidSel) : ""}</datalist></div>
           <div class="m3row"><button id="m3ladd" class="primary">Gán</button><button id="m3lclr">Bỏ mọi gán của cấu kiện đang chọn</button></div></div>`;
       }
-      if (adm) {
+      if (adm && !M.all) {
         h += `<div class="m3row" style="margin-top:10px"><button id="m3auto" title="Gán cấu kiện 3D với cấu kiện mặt bằng theo lưới trục trùng tên">🔗 Tự động gán theo lưới trục</button></div>
           <div class="small muted">${(M.cur.grids || []).length} trục trong file IFC${(M.cur.grids || []).length ? ": " + esc(M.cur.grids.slice(0, 14).map((x) => x.tag).join(", ")) + (M.cur.grids.length > 14 ? "…" : "") : ""}.</div>`;
         if (M.report) h += `<table class="stats m3rep">${M.report.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.ok ? `${r.nComp}/${r.tot}` : `<span class="muted">${esc(r.why)}</span>`}</td></tr>`).join("")}</table>`;
@@ -544,6 +650,10 @@ export function initModel3D(ctx) {
   function bindPanel() {
     const on = (id, ev, f) => { const e = $(id); if (e) e[ev] = f; };
     on("m3model", "onchange", (e) => openModel(e.target.value));
+    on("m3all", "onclick", () => { if (!M.all) openAll(); });
+    on("m3one", "onclick", () => { if (M.all) openHouse(ctx.house()); });
+    on("m3pos", "onclick", () => { $("m3posfile").value = ""; $("m3posfile").click(); });
+    on("m3posfile", "onchange", (e) => { if (e.target.files.length) updatePositions([...e.target.files]); });
     on("m3up", "onclick", () => { $("m3file").value = ""; $("m3file").click(); });
     on("m3file", "onchange", (e) => upload(e.target.files[0]));
     on("m3del", "onclick", removeModel);
@@ -582,7 +692,7 @@ export function initModel3D(ctx) {
     $("m3clear").onclick = () => { M.sel.clear(); paint(); render(); };
     $("m3png").onclick = () => {
       if (!M.viewer) return;
-      const a = document.createElement("a"); a.href = M.viewer.screenshot(); a.download = `3D_${M.house}_${M.date}.png`; a.click();
+      const a = document.createElement("a"); a.href = M.viewer.screenshot(); a.download = `3D_${M.all ? "toan-cong-trinh" : M.house}_${M.date}.png`; a.click();
     };
   }
   // Mặt bằng thay đổi tiến độ (đang xem cùng nhà) → cập nhật màu

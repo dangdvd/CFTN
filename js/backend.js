@@ -182,6 +182,9 @@ export async function getModelGz(house, m) {
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
+export function updateModel(house, mid, data) {
+  return F.updateDoc(F.doc(db, "projects", M3(house), "models", mid), data);
+}
 export function saveModelLinks(house, mid, lk, by) {
   return F.updateDoc(F.doc(db, "projects", M3(house), "models", mid), { lk, lkBy: by, lkAt: new Date().toISOString() });
 }
