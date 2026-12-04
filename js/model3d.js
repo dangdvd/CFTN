@@ -2,7 +2,7 @@
 // Xem mô hình IFC của từng nhà (đã chuyển sang dạng hình khối gọn, lưu trong Firestore), tô màu cấu kiện
 // theo tiến độ của cấu kiện tương ứng trên các mặt bằng. Cấu kiện 3D được gán với cấu kiện mặt bằng
 // tự động theo lưới trục (tên trục trong file IFC trùng tên trục trên mặt bằng) và sửa tay được.
-const V = "20261204c";
+const V = "20261204d";
 const NO_LINK = "#b9c0c9", NOT_STARTED = "#ffffff", SEL = "#00b7ff";
 const TYPE_KIND = {
   IFCFOOTING: "mong", IFCPILE: "mong",
@@ -28,7 +28,7 @@ export function initModel3D(ctx) {
     on: false, house: null, models: [], cur: null, geom: null, viewer: null, lib: null,
     maps: {}, plans: {}, links: [], sel: new Set(), multi: false, box: false,
     mode: "orig", view: "3d", storey: -1, type: "", cut: "", cutPos: 0.5, edges: false,
-    all: false, parts: [], date: todayStr(), playing: 0, busy: "", report: null, loadTok: 0,
+    all: false, parts: [], skipped: [], date: todayStr(), playing: 0, busy: "", report: null, loadTok: 0,
   };
 
   // ---------- thư viện (tải khi mở tab lần đầu) ----------
@@ -138,13 +138,21 @@ export function initModel3D(ctx) {
         for (const m of ms) { const k = (m.file || m.name).toLowerCase(); if (seen.has(k)) continue; seen.add(k); all.push({ h, m }); }
       }
       if (!all.length) { say("Chưa có mô hình nào."); render(); return; }
+      // Các file có thể dùng hệ toạ độ khác nhau (vd kiến trúc theo VN-2000, kết cấu theo toạ độ nội bộ của Revit):
+      // chỉ ghép nhóm mô hình đông nhất nằm gần nhau (trong 3 km), mô hình khác hệ toạ độ thì để riêng.
       const withOff = all.filter((x) => Array.isArray(x.m.off));
-      // gốc chung: vị trí của mô hình đầu tiên có toạ độ (giữ số nhỏ để không mất độ chính xác Float32)
-      const ref = withOff.length ? withOff[0].m.off : [0, 0, 0];
+      const near = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]) < 3000;
+      let grp = [];
+      for (const x of withOff) { const g2 = withOff.filter((y) => near(x.m.off, y.m.off)); if (g2.length > grp.length) grp = g2; }
+      const inGrp = new Set(grp);
+      const use = all.filter((x) => inGrp.has(x) || (!grp.length && !Array.isArray(x.m.off)));
+      M.skipped = all.filter((x) => !use.includes(x));
+      // gốc chung: tâm nhóm (giữ số nhỏ để không mất độ chính xác Float32)
+      const ref = grp.length ? [0, 1, 2].map((i) => grp.reduce((s, x) => s + x.m.off[i], 0) / grp.length) : [0, 0, 0];
       const parts = [];
-      for (let k = 0; k < all.length; k++) {
-        const { h, m } = all[k];
-        say(`Đang tải mô hình ${k + 1}/${all.length}: ${m.name}…`);
+      for (let k = 0; k < use.length; k++) {
+        const { h, m } = use[k], all2 = use;
+        say(`Đang tải mô hình ${k + 1}/${all2.length}: ${m.name}…`);
         const g = L.decodeGeom((await L.gunzip(await cachedGz(m, h))).buffer);
         if (tok !== M.loadTok) return;
         const d = Array.isArray(m.off) ? [m.off[0] - ref[0], m.off[1] - ref[1], m.off[2] - ref[2]] : [0, 0, 0];
@@ -583,6 +591,7 @@ export function initModel3D(ctx) {
     let h = `<div class="seg m3seg"><button id="m3one"${M.all ? "" : ' class="on"'}>${esc(ctx.houseName(M.house))}</button><button id="m3all"${M.all ? ' class="on"' : ""} title="Ghép mô hình của mọi nhà theo vị trí trong file IFC">🌐 Toàn công trình</button></div>`;
     if (M.all) {
       h += `<h2>Mô hình 3D – Toàn công trình</h2><div class="small muted">${M.parts.length} mô hình, ${g ? g.elements.length : 0} cấu kiện. Mô hình trùng tên file ở nhiều nhà chỉ hiện một lần.</div>`;
+      if ((M.skipped || []).length) h += `<details class="note small"><summary>${M.skipped.length} mô hình khác hệ toạ độ nên không ghép</summary>${M.skipped.map((x) => esc(x.m.name.replace(/^TNCOF\.01-24-3D-/, ""))).join(", ")}<br>Các file này được xuất theo toạ độ nội bộ, cách nhóm mô hình chính hơn 3 km. Xem riêng trong từng nhà, hoặc xuất lại IFC theo toạ độ chung (shared coordinates).</details>`;
       if (adm) h += `<div class="m3row"><button id="m3pos" title="Chọn các file IFC đã tải lên để đọc lại vị trí gốc (không tải lại hình)">📍 Cập nhật vị trí từ file IFC</button><input type="file" id="m3posfile" accept=".ifc" multiple hidden></div>`;
     } else {
     h += `<h2>Mô hình 3D – ${esc(ctx.houseName(M.house))}</h2>`;
