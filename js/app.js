@@ -1,6 +1,7 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261204m";
-import { initModel3D } from "./model3d.js?v=20261204m";
+import { initWeekly } from "./weekly.js?v=20261206a";
+import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261206a";
+import { initModel3D } from "./model3d.js?v=20261206a";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -259,7 +260,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261204m");
+    be = await import("./backend.js?v=20261206a");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -1207,7 +1208,7 @@ async function exportPng() {
     EXO = exportOpts();
     const asof = $("asof").value, cv = await renderPlanCanvas(P, data, asof);
     EXO = { showD: false, one: null };
-    const a = document.createElement("a"); a.download = `MatBang_${P.excelSheet}_${asof}.png`; a.href = cv.toDataURL("image/png"); a.click();
+    await saveCanvas(cv, `MatBang_${P.excelSheet}_${asof}.png`);
   } catch (e) { setStatus("Xuất ảnh lỗi: " + e.message, "warn"); }
 }
 
@@ -1231,7 +1232,7 @@ async function exportPdf(all) {
       doc.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", (pw - w) / 2, (ph - h) / 2, w, h, undefined, "FAST");
     }
     doc.setProperties({ title: all ? "Tiến độ thi công móng & đà kiềng – tất cả mặt bằng" : `${P.name} – ${fmt(asof)}`, creator: "CFTN" });
-    doc.save(all ? `TienDo_TatCa_${asof}.pdf` : `MatBang_${P.excelSheet}_${asof}.pdf`);
+    await savePdf(doc, all ? `TienDo_TatCa_${asof}.pdf` : `MatBang_${P.excelSheet}_${asof}.pdf`);
     setStatus(online ? "Trực tuyến" : "Đã xuất PDF", "ok");
   } catch (e) { setStatus("Xuất PDF lỗi: " + (e.code === "permission-denied" ? "không có quyền đọc" : e.message), "warn"); }
   EXO = { showD: false, one: null };
@@ -1625,7 +1626,7 @@ const WK = initWeekly({
   projName: () => (PROJECTS.find((x) => x.id === P.id) || P).name,
   projNameOf: (id) => (ALL_PROJECTS.find((x) => x.id === id) || PROJECTS.find((x) => x.id === id) || P).name,
   projects: () => PROJECTS, loadProject, remapData, useStepNames,
-  setStatus, loadScript, JSPDF_URL, drawPlanOn, paint, isMobile, setSheet, updateHandle,
+  setStatus, loadScript, JSPDF_URL, saveCanvas, savePdf, drawPlanOn, paint, isMobile, setSheet, updateHandle,
   pxToSvg: (px) => { const r = $("map").getBoundingClientRect(); return r.width ? (px * vb.w) / r.width : px; },
   shortLabel, itemName,
   clearSel: () => { sel.clear(); multi = false; setBox(false); $("multiBtn").classList.remove("on"); paint(); renderPanel(); },
@@ -1633,7 +1634,7 @@ const WK = initWeekly({
 
 // ===================== Tab Mô hình 3D =====================
 const M3 = initModel3D({
-  get be() { return be; }, $, esc, fmt, todayStr, STEPS, BASE_NAMES, levelIn, stepsFor, dateOf,
+  get be() { return be; }, saveCanvas, saveBlob, $, esc, fmt, todayStr, STEPS, BASE_NAMES, levelIn, stepsFor, dateOf,
   houseRole, loadProject, remapData, itemName,
   me: () => me,
   house: () => houseKey(P.id),

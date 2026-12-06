@@ -907,7 +907,7 @@ export function initWeekly(ctx) {
   async function exportPng() {
     try {
       const cv = await renderPage(W.tab, 3840, 2160), a = document.createElement("a");
-      a.download = fileBase(W.tab) + ".png"; a.href = cv.toDataURL("image/png"); a.click();
+      await ctx.saveCanvas(cv, fileBase(W.tab) + ".png");
     } catch (e) { msg("Xuất ảnh lỗi: " + e.message); }
   }
   async function exportPdf() {
@@ -918,7 +918,7 @@ export function initWeekly(ctx) {
       const pw = 420, ph = 297, m = 0, k = Math.min((pw - 2 * m) / cv.width, (ph - 2 * m) / cv.height), w = cv.width * k, h = cv.height * k;
       doc.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", (pw - w) / 2, (ph - h) / 2, w, h, undefined, "FAST");
       doc.setProperties({ title: titleOf(W.tab), creator: "CFTN" });
-      doc.save(fileBase(W.tab) + ".pdf");
+      await ctx.savePdf(doc, fileBase(W.tab) + ".pdf");
       msg("Đã xuất PDF.", true);
     } catch (e) { msg("Xuất PDF lỗi: " + e.message); }
   }
@@ -1043,7 +1043,7 @@ export function initWeekly(ctx) {
     }
     if (!doc) { msg(`Không có mặt bằng nào có ${A ? "kế hoạch tuần " + dm(ns) + " – " + dm(nxtEnd()) : "kế hoạch cho tuần " + dm(cs) + " – " + dm(curEnd())}.` + (failed.length ? ` Lỗi: ${failed.join(", ")}.` : "")); return; }
     doc.setProperties({ title: A ? `Kế hoạch tuần ${ns} – tất cả mặt bằng` : `Báo cáo tuần ${cs} – tất cả mặt bằng`, creator: "CFTN" });
-    doc.save(`${A ? "KeHoachTuan" : "BaoCaoTuan"}_TatCa_${A ? ns : cs}.pdf`);
+    await ctx.savePdf(doc, `${A ? "KeHoachTuan" : "BaoCaoTuan"}_TatCa_${A ? ns : cs}.pdf`);
     msg(`Đã xuất ${n} mặt bằng.` + (skipped.length ? ` Bỏ qua ${skipped.length} mặt bằng không có kế hoạch.` : "") + (failed.length ? ` Lỗi: ${failed.join(", ")}.` : ""), !failed.length);
   }
   function openMenu(e) {

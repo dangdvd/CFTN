@@ -859,7 +859,7 @@ export function initModel3D(ctx) {
     $("m3clear").onclick = () => { M.sel.clear(); paint(); render(); };
     $("m3png").onclick = () => {
       if (!M.viewer) return;
-      const a = document.createElement("a"); a.href = M.viewer.screenshot(); a.download = `3D_${M.all ? "toan-cong-trinh" : M.house}_${M.date}.png`; a.click();
+      fetch(M.viewer.screenshot()).then((r) => r.blob()).then((b) => ctx.saveBlob(b, `3D_${M.all ? "toan-cong-trinh" : M.house}_${M.date}.png`));
     };
   }
   // Mặt bằng thay đổi tiến độ (đang xem cùng nhà) → cập nhật màu
