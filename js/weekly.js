@@ -1049,6 +1049,7 @@ export function initWeekly(ctx) {
   function openMenu(e) {
     e.stopPropagation();
     const m = $("wkPdfMenu"); m.hidden = !m.hidden;
+    if (m.parentNode !== document.body) document.body.appendChild(m); // tránh bị thanh công cụ (cuộn ngang trên điện thoại) cắt mất
     if (!m.hidden) {
       const r = $("wkPdf").getBoundingClientRect();
       $("wkPdfAll").textContent = W.tab === "A" ? "Tất cả mặt bằng có kế hoạch tuần tới" : "Tất cả mặt bằng có kế hoạch tuần báo cáo";
@@ -1087,7 +1088,7 @@ export function initWeekly(ctx) {
     $("wkPdf").onclick = openMenu;
     $("wkPdfOne").onclick = () => { closeMenu(); exportPdf(); };
     $("wkPdfAll").onclick = exportAllPdf;
-    document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".wkpdfwrap")) closeMenu(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".wkpdfwrap, #wkPdfMenu")) closeMenu(); });
     document.addEventListener("keydown", (e) => {
       if (!W.active || W.tool !== "poly") return;
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;

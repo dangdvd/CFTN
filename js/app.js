@@ -1,7 +1,7 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261206b";
-import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261206b";
-import { initModel3D } from "./model3d.js?v=20261206b";
+import { initWeekly } from "./weekly.js?v=20261208a";
+import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261208a";
+import { initModel3D } from "./model3d.js?v=20261208a";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -260,7 +260,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261206b");
+    be = await import("./backend.js?v=20261208a");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -721,7 +721,7 @@ function bindUI() {
   $("handle").onclick = () => setSheet(!$("aside").classList.contains("open"));
   $("pdfOne").onclick = () => exportPdf(false);
   $("pdfAll").onclick = () => exportPdf(true);
-  document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".pdfwrap")) closePdfMenu(); });
+  document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".pdfwrap, #pdfMenu")) closePdfMenu(); });
 }
 
 // ---------- Quét chọn kiểu AutoCAD ----------
@@ -1240,6 +1240,7 @@ async function exportPdf(all) {
 function openPdfMenu(e) {
   e.stopPropagation();
   const m = $("pdfMenu"); m.hidden = !m.hidden;
+    if (m.parentNode !== document.body) document.body.appendChild(m); // tránh bị thanh công cụ (cuộn ngang trên điện thoại) cắt mất
   if (!m.hidden) {
     const r = $("pdfBtn").getBoundingClientRect();
     m.classList.add("fixed");
