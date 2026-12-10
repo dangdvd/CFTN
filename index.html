@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="64x64" href="img/favicon-64.png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=20261208a">
+<link rel="stylesheet" href="css/style.css?v=20261210a">
 </head>
 <body>
 
@@ -83,6 +83,13 @@
     <label class="wk chk" title="Tô màu tiến độ cấu kiện trên mặt bằng và trong ảnh xuất"><input type="checkbox" id="wkColor" checked> Tô màu tiến độ</label>
     <span class="sep wk"></span>
     <button id="wkPng" class="wk" title="Tải ảnh trang báo cáo (16:9) để dán vào PowerPoint">🖼 Xuất ảnh</button>
+    <span class="pdfwrap wkxwrap wk">
+      <button id="wkXlsx" title="Xuất các bảng số liệu (Bảng 1, Bảng 2, Nhân lực) ra Excel">⬇ Xuất Excel ▾</button>
+      <div id="wkXMenu" class="menu" hidden>
+        <button id="wkXOne">Mặt bằng đang xem</button>
+        <button id="wkXAll">Tất cả mặt bằng</button>
+      </div>
+    </span>
     <span class="pdfwrap wkpdfwrap wk">
       <button id="wkPdf" title="Xuất PDF khổ A3 ngang">📄 Xuất PDF ▾</button>
       <div id="wkPdfMenu" class="menu" hidden>
@@ -148,6 +155,6 @@
   </div>
 </div>
 
-<script type="module" src="js/app.js?v=20261208a"></script>
+<script type="module" src="js/app.js?v=20261210a"></script>
 </body>
 </html>

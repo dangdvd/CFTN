@@ -1,7 +1,7 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261208a";
-import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261208a";
-import { initModel3D } from "./model3d.js?v=20261208a";
+import { initWeekly } from "./weekly.js?v=20261210a";
+import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261210a";
+import { initModel3D } from "./model3d.js?v=20261210a";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -260,7 +260,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261208a");
+    be = await import("./backend.js?v=20261210a");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -1627,7 +1627,7 @@ const WK = initWeekly({
   projName: () => (PROJECTS.find((x) => x.id === P.id) || P).name,
   projNameOf: (id) => (ALL_PROJECTS.find((x) => x.id === id) || PROJECTS.find((x) => x.id === id) || P).name,
   projects: () => PROJECTS, loadProject, remapData, useStepNames,
-  setStatus, loadScript, JSPDF_URL, saveCanvas, savePdf, drawPlanOn, paint, isMobile, setSheet, updateHandle,
+  setStatus, loadScript, JSPDF_URL, XLSX_URL, saveCanvas, savePdf, saveBlob, drawPlanOn, paint, isMobile, setSheet, updateHandle,
   pxToSvg: (px) => { const r = $("map").getBoundingClientRect(); return r.width ? (px * vb.w) / r.width : px; },
   shortLabel, itemName,
   clearSel: () => { sel.clear(); multi = false; setBox(false); $("multiBtn").classList.remove("on"); paint(); renderPanel(); },

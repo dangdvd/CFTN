@@ -730,10 +730,10 @@ export function initWeekly(ctx) {
         // % thực hiện: số người dùng nhập; để trống thì lấy % hoàn thành thực tế trong vùng
         let th = r.th;
         if (!A && (th === null || th === undefined || th === "") && r.s != null) { const p = zonePct(z, r.s, asof); th = p ? p.pct : 0; }
-        rows1.push({ cells: [r.n, dm(r.b), dm(r.e), pctTxt(r.kh), A ? "" : pctTxt(th)] });
+        rows1.push({ cells: [r.n, dm(r.b), dm(r.e), pctTxt(r.kh), A ? "" : pctTxt(th)], raw: [r.n, r.b || "", r.e || "", r.kh, A ? null : th] });
       });
     });
-    const rows2 = T.map((r) => ({ cells: [`${r.name} (${r.unit})`, fmtNum(r.kl), fmtNum(r.lk), `${r.pct}%`, pctTxt(t2[r.s])] }));
+    const rows2 = T.map((r) => ({ cells: [`${r.name} (${r.unit})`, fmtNum(r.kl), fmtNum(r.lk), `${r.pct}%`, pctTxt(t2[r.s])], raw: [r.name, r.unit, r.kl, r.lk, r.pct, t2[r.s]] }));
     const rows3 = (d.res || []).filter((r) => r.n || r.q).map((r) => ({ cells: [r.n, r.q, r.g] }));
     return { d, rows1, rows2, rows3 };
   }
@@ -999,6 +999,117 @@ export function initWeekly(ctx) {
 
   // Xuất tất cả mặt bằng có kế hoạch (tab A: kế hoạch tuần tới) / có báo cáo (tab B: tuần báo cáo) vào 1 file PDF, mỗi trang 1 mặt bằng.
   // Mặt bằng không có vùng kế hoạch thì bỏ qua.
+  // ----- Xuất Excel các bảng số liệu (Bảng 1, Bảng 2, Nhân lực) -----
+  const num = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+  const xdate = (iso) => { if (!iso) return null; const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d) / 864e5 + 25569; }; // số ngày Excel
+  function sheetRows(tab, planName) {
+    const A = tab === "A", { d, rows1, rows2, rows3 } = tableData(tab);
+    const ws = A ? nxtStart() : curStart(), we = A ? nxtEnd() : curEnd();
+    const R = [], pctCells = [], dateCells = [];
+    const push = (row, pcts = [], dates = []) => { pcts.forEach((c) => pctCells.push([R.length, c])); dates.forEach((c) => dateCells.push([R.length, c])); R.push(row); };
+    push([titleOf(tab)]);
+    push([planName]);
+    push([`${A ? "Kế hoạch tuần tới" : "Báo cáo tuần"}: ${ctx.fmt(ws)} – ${ctx.fmt(we)}`, "", "", `Số liệu tính đến hết ngày ${ctx.fmt(cutoff())}`]);
+    push([]);
+    push([A ? "Bảng 1 – Công tác theo vùng (kế hoạch tuần tới)" : "Bảng 1 – Công tác theo vùng (kết quả thực hiện)"]);
+    push(["Vùng / Tuyến", "Công tác", "Bắt đầu", "Kết thúc", "% hoàn thành kế hoạch", "% thực hiện trong tuần"]);
+    let grp = "";
+    if (!rows1.length) push(["(chưa khoanh vùng)"]);
+    rows1.forEach((r) => {
+      if (r.group !== undefined) { grp = r.group; return; }
+      const [n, b, e, kh, th] = r.raw;
+      push([grp, n, xdate(b), xdate(e), num(kh) === null ? null : num(kh) / 100, num(th) === null ? null : num(th) / 100], [4, 5], [2, 3]);
+    });
+    push([]);
+    push(["Bảng 2 – Khối lượng toàn mặt bằng"]);
+    push(["Công tác hạng mục", "Đơn vị", "KL tổng", A ? "KL lũy kế tuần trước" : "KL lũy kế tuần này", A ? "% thi công lũy kế tuần trước" : "% thi công lũy kế tuần này", A ? "% kế hoạch tuần này" : "% kế hoạch tuần tới"]);
+    rows2.forEach((r) => { const [n, u, kl, lk, pct, t2] = r.raw; push([n, u, num(kl), num(lk), num(pct) / 100, num(t2) === null ? null : num(t2) / 100], [4, 5]); });
+    push([]);
+    push(["Nhân lực – thiết bị"]);
+    push(["Nội dung CBKT / thiết bị", "Số lượng", "Ghi chú"]);
+    if (!rows3.length) push(["(chưa nhập)"]);
+    rows3.forEach((r) => push([r.cells[0] || "", num(r.cells[1]) ?? (r.cells[1] || ""), r.cells[2] || ""]));
+    return { R, pctCells, dateCells, d };
+  }
+  function makeSheet(X, sr) {
+    const ws = X.utils.aoa_to_sheet(sr.R, {});
+    sr.pctCells.forEach(([r, c]) => { const a = X.utils.encode_cell({ r, c }); if (ws[a] && ws[a].t === "n") ws[a].z = "0%"; });
+    sr.dateCells.forEach(([r, c]) => { const a = X.utils.encode_cell({ r, c }); if (ws[a]) ws[a].z = "dd/mm/yyyy"; });
+    ws["!cols"] = [{ wch: 30 }, { wch: 26 }, { wch: 14 }, { wch: 18 }, { wch: 20 }, { wch: 20 }];
+    return ws;
+  }
+  const sheetName = (s, used) => { let n = s.replace(/[\\/?*\[\]:]/g, " ").slice(0, 31), k = 2; while (used.has(n)) n = `${s.slice(0, 27)} (${k++})`; used.add(n); return n; };
+  async function exportXlsxOne() {
+    closeXMenu();
+    try {
+      const X = await ctx.loadScript(ctx.XLSX_URL, "XLSX"), wb = X.utils.book_new();
+      const name = ctx.projNameOf(P().id);
+      X.utils.book_append_sheet(wb, makeSheet(X, sheetRows(W.tab, name)), sheetName(name, new Set()));
+      const out = X.write(wb, { bookType: "xlsx", type: "array" });
+      await ctx.saveBlob(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), fileBase(W.tab) + ".xlsx");
+    } catch (e) { msg("Xuất Excel lỗi: " + e.message); }
+  }
+  async function exportXlsxAll() {
+    closeXMenu();
+    const tab = W.tab, A = tab === "A", cs = curStart(), ns = nxtStart(), list = ctx.projects(), cv0 = P();
+    let X; try { X = await ctx.loadScript(ctx.XLSX_URL, "XLSX"); } catch (e) { msg("Không tải được thư viện Excel: " + e.message); return; }
+    const wb = X.utils.book_new(), used = new Set(), skipped = [], failed = [], sum = [];
+    let n = 0;
+    try {
+      for (const meta of list) {
+        msg(`Đang lấy số liệu ${meta.name}…`, true);
+        try {
+          const live = cv0 && meta.id === cv0.id;
+          let docs, cfg;
+          if (live) { docs = W.docs; cfg = W.cfg; }
+          else {
+            const [dc, dn, cf] = await Promise.all([ctx.be.getWeek(meta.id, wid(cs)), ctx.be.getWeek(meta.id, wid(ns)), ctx.be.getWeek(meta.id, "_cfg")]);
+            docs = { [wid(cs)]: Object.assign(empty(cs), dc || {}), [wid(ns)]: Object.assign(empty(ns), dn || {}) };
+            cfg = { kl: (cf && cf.kl) || {} };
+          }
+          const pd = docs[wid(A ? ns : cs)];
+          if (!pd || !(pd.zones || []).length) { skipped.push(meta.name); continue; }
+          const prj = live ? cv0 : await ctx.loadProject(meta.id);
+          const data = live ? ctx.data : ctx.remapData(prj, await ctx.be.getMongAll(meta.id));
+          W.ov = { prj, data, docs, cfg };
+          ctx.useStepNames(prj);
+          try {
+            const sr = sheetRows(tab, meta.name), nm = sheetName(meta.name, used);
+            X.utils.book_append_sheet(wb, makeSheet(X, sr), nm);
+            // dòng tổng hợp: mỗi công tác Bảng 1 thành một dòng
+            let grp = "";
+            tableData(tab).rows1.forEach((r) => { if (r.group !== undefined) { grp = r.group; return; } const [cn, b, e, kh, th] = r.raw; sum.push([meta.name, grp, cn, xdate(b), xdate(e), num(kh) === null ? null : num(kh) / 100, num(th) === null ? null : num(th) / 100]); });
+          } finally { W.ov = null; ctx.useStepNames(ctx.P); }
+          n++;
+        } catch (e) { W.ov = null; ctx.useStepNames(ctx.P); failed.push(meta.name + (e.code === "permission-denied" ? " (không có quyền)" : "")); }
+      }
+    } finally { W.ov = null; ctx.useStepNames(ctx.P); if (W.pendingRender) render(); drawZones(); }
+    if (!n) { msg(`Không có mặt bằng nào có ${A ? "kế hoạch tuần tới" : "kế hoạch cho tuần này"}.` + (failed.length ? ` Lỗi: ${failed.join(", ")}.` : "")); return; }
+    // Sheet đầu: tổng hợp Bảng 1 của mọi mặt bằng (dễ lọc / pivot)
+    const head = [[A ? "TỔNG HỢP KẾ HOẠCH TUẦN TỚI – TẤT CẢ MẶT BẰNG" : "TỔNG HỢP BÁO CÁO TUẦN – TẤT CẢ MẶT BẰNG"], [`Tuần ${ctx.fmt(A ? ns : cs)} – ${ctx.fmt(A ? nxtEnd() : curEnd())}`], [],
+      ["Mặt bằng", "Vùng / Tuyến", "Công tác", "Bắt đầu", "Kết thúc", "% hoàn thành kế hoạch", "% thực hiện trong tuần"]];
+    const ws = X.utils.aoa_to_sheet([...head, ...sum], {});
+    sum.forEach((_, i) => { const r = head.length + i; [3, 4].forEach((c) => { const a = X.utils.encode_cell({ r, c }); if (ws[a]) ws[a].z = "dd/mm/yyyy"; }); [5, 6].forEach((c) => { const a = X.utils.encode_cell({ r, c }); if (ws[a] && ws[a].t === "n") ws[a].z = "0%"; }); });
+    ws["!cols"] = [{ wch: 30 }, { wch: 18 }, { wch: 26 }, { wch: 12 }, { wch: 12 }, { wch: 18 }, { wch: 18 }];
+    ws["!autofilter"] = { ref: X.utils.encode_range({ s: { r: head.length - 1, c: 0 }, e: { r: head.length - 1 + sum.length, c: 6 } }) };
+    X.utils.book_append_sheet(wb, ws, "Tổng hợp");
+    wb.SheetNames.unshift(wb.SheetNames.pop());
+    const out = X.write(wb, { bookType: "xlsx", type: "array" });
+    await ctx.saveBlob(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${A ? "KeHoachTuan" : "BaoCaoTuan"}_TatCa_${A ? ns : cs}.xlsx`);
+    msg(`Đã xuất Excel ${n} mặt bằng.` + (skipped.length ? ` Bỏ qua ${skipped.length} mặt bằng không có kế hoạch.` : "") + (failed.length ? ` Lỗi: ${failed.join(", ")}.` : ""), !failed.length);
+  }
+  function openXMenu(e) {
+    e.stopPropagation();
+    const m = $("wkXMenu"); m.hidden = !m.hidden;
+    if (m.parentNode !== document.body) document.body.appendChild(m);
+    if (!m.hidden) {
+      $("wkXAll").textContent = W.tab === "A" ? "Tất cả mặt bằng có kế hoạch tuần tới" : "Tất cả mặt bằng có kế hoạch tuần báo cáo";
+      const r = $("wkXlsx").getBoundingClientRect(); m.classList.add("fixed");
+      m.style.top = r.bottom + 4 + "px"; m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8)) + "px"; m.style.right = "auto";
+    }
+  }
+  function closeXMenu() { const m = $("wkXMenu"); if (m) m.hidden = true; }
+
   async function exportAllPdf() {
     closeMenu();
     const tab = W.tab, A = tab === "A", cs = curStart(), ns = nxtStart();
@@ -1086,6 +1197,10 @@ export function initWeekly(ctx) {
     });
     $("wkPng").onclick = exportPng;
     $("wkPdf").onclick = openMenu;
+    $("wkXlsx").onclick = openXMenu;
+    $("wkXOne").onclick = exportXlsxOne;
+    $("wkXAll").onclick = exportXlsxAll;
+    document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".wkxwrap, #wkXMenu")) closeXMenu(); });
     $("wkPdfOne").onclick = () => { closeMenu(); exportPdf(); };
     $("wkPdfAll").onclick = exportAllPdf;
     document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".wkpdfwrap, #wkPdfMenu")) closeMenu(); });
