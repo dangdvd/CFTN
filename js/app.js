@@ -1,7 +1,7 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261217a";
-import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261217a";
-import { initModel3D } from "./model3d.js?v=20261217a";
+import { initWeekly } from "./weekly.js?v=20261217b";
+import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261217b";
+import { initModel3D } from "./model3d.js?v=20261217b";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -27,6 +27,7 @@ const STEPS = [
   // Dầm sàn/dầm mái tầng trên (Nhà kho): Giàn giáo + Cốp pha (chỉ số 3) → Cốt thép → [Định vị bulong neo] → Đổ bê tông → Tháo giàn giáo + Cốp pha
   { name: "Định vị bulong neo",       color: "#7030A0", slot: 1 },
   { name: "Tháo giàn giáo + Cốp pha", color: "#2F5597", slot: 5 },
+  { name: "Tháo giàn giáo + Cốp pha sàn", color: "#2F5597", slot: 5 },
 ];
 // Tên công tác có thể đặt riêng theo mặt bằng: prj.stepNames = {chỉ số: "tên"}
 const BASE_NAMES = STEPS.map((s) => s.name);
@@ -133,6 +134,8 @@ function doneIn(prj, map, n, s, asof) {
   return k >= 0 && k <= st.indexOf(l - 1);
 }
 const cellWord = (prj) => ((prj || P).cellTypes ? "ô sàn" : "ô lấp đất");
+// Chữ hiển thị khi cấu kiện/ô chưa làm công tác nào (ô lấp đất: "Chưa lấp đất"; ô sàn: "Chưa thi công")
+function noneTxt(n) { return isCell(n) && stepsFor(P, n)[0] === 5 ? "Chưa lấp đất" : "Chưa thi công"; }
 function level(n, asof) { return levelIn(P, data, n, asof); }
 // Số hiệu hiển thị của ô (id giữ cố định để dữ liệu không lệch khi bỏ bớt ô)
 function cellLabel(n, prj) {
@@ -263,7 +266,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261217a");
+    be = await import("./backend.js?v=20261217b");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {
@@ -533,7 +536,7 @@ function paint() {
     }
     o.g.classList.toggle("sel", sel.has(n));
     o.g.classList.toggle("done", l > 0);
-    o.tt.textContent = `${itemName(n)} – ${l === 0 ? (o.cell ? "Chưa lấp đất" : "Chưa thi công") : STEPS[l - 1].name}`;
+    o.tt.textContent = `${itemName(n)} – ${l === 0 ? noneTxt(n) : STEPS[l - 1].name}`;
   }
   renderStats();
 }
@@ -828,7 +831,7 @@ function updateHandle() {
   if (ACC.on && sel.size === 0) { const st = accStats(); t.textContent = `Nghiệm thu ${STEPS[ACC.step] ? STEPS[ACC.step].name : ""}: ${st.ok}/${st.tot} · chờ ${st.wait}`; return; }
   if (sel.size === 1 && !multi) {
     const n = [...sel][0], l = level(n, $("asof").value);
-    t.textContent = `${itemName(n)} – ${l === 0 ? (isCell(n) ? "Chưa lấp đất" : "Chưa thi công") : STEPS[l - 1].name}`;
+    t.textContent = `${itemName(n)} – ${l === 0 ? noneTxt(n) : STEPS[l - 1].name}`;
   } else if (sel.size > 0) t.textContent = `${sel.size} cấu kiện đã chọn` + (isMobile() && !$("aside").classList.contains("open") ? " – bấm ▲ để cập nhật" : "");
   else if (boxMode && isMobile()) t.textContent = "Quét chọn: kéo 1 ngón để quét, 2 ngón để di chuyển";
   else if (multi && isMobile()) t.textContent = "Chọn nhiều: chạm các cấu kiện cần cập nhật";
@@ -872,7 +875,7 @@ function _renderPanel() {
 
 function renderSingle(n, ro) {
   const panel = $("panel"), r = rec(n), l = level(n, null), ed = canEdit(), allowed = stepsFor(P, n), cell = isCell(n);
-  let h = `<div class="selhead"><b>${esc(itemName(n))}</b><small>${l === 0 ? (cell ? "Chưa lấp đất" : "Chưa thi công") : "Đã xong: " + STEPS[l - 1].name}</small></div>${ro}`;
+  let h = `<div class="selhead"><b>${esc(itemName(n))}</b><small>${l === 0 ? noneTxt(n) : "Đã xong: " + STEPS[l - 1].name}</small></div>${ro}`;
   if (cell && P.cellTypes) { const k = cellOf(n).k; h += `<div class="note info">Ô sàn${k ? " loại <b>" + esc(k) + "</b>" : ""}: ${allowed.map((i) => STEPS[i].name).join(" → ")}.</div>`; }
   else if (cell) h += `<div class="note info">Ô lấp đất giữa các ${U()} – chỉ theo dõi công tác Lấp đất.</div>`;
   else if (P.cells) h += `<div class="muted small" style="margin-bottom:8px">${P.cellTypes ? "Lấp đất và các công tác sàn" : "Lấp đất"} được theo dõi theo từng ô giữa các ${U()}.</div>`;
@@ -934,7 +937,7 @@ function renderMulti(ro) {
     let defStep = same && lv[0] > 0 && allowed.includes(lv[0] - 1) ? lv[0] - 1 : allowed[Math.min(Math.min(...pos) + 1, allowed.length - 1)];
     const dates = list.map((n) => dateOf(rec(n).d, defStep));
     const defDate = dates[0] && dates.every((x) => x === dates[0]) ? dates[0] : todayStr();
-    h += `<div class="muted small">${same ? (lv[0] ? "Cùng đang ở công tác: <b>" + STEPS[lv[0] - 1].name + "</b>" : (isCell(list[0]) ? "Cùng chưa lấp đất" : "Cùng chưa thi công")) : "Các cấu kiện đang ở công tác khác nhau"}</div>`;
+    h += `<div class="muted small">${same ? (lv[0] ? "Cùng đang ở công tác: <b>" + STEPS[lv[0] - 1].name + "</b>" : ("Cùng " + noneTxt(list[0]).toLowerCase())) : "Các cấu kiện đang ở công tác khác nhau"}</div>`;
     h += `<label>Công tác <select id="mStep">${allowed.map((i) => `<option value="${i}"${i === defStep ? " selected" : ""}>${STEPS[i].name}</option>`).join("")}</select></label>`;
     h += `<label>Ngày hoàn thành <input type="date" id="mDate" value="${defDate}"></label>`;
     h += `<div class="actions"><button class="primary" id="mSave">Cập nhật ${list.length} cấu kiện</button><button id="mClear">Xoá ngày công tác này</button></div>`;
@@ -1049,7 +1052,7 @@ async function exportExcel() {
     P.geo.map((g) => g.n).concat((P.cells || []).map((c) => c.n)).sort((a, b) => sortKey(a) - sortKey(b)).forEach((n) => {
       const r = rec(n), l = level(n, asof), allowed = stepsFor(P, n);
       aoa.push([isCell(n) ? "O" + cellLabel(n) : (geoOf(n).u ? itemName(n) : geoOf(n).t || Number(n)), ...VS.map((i) => dateOf(r.d, i)).map((d, k) => (d && d <= asof && allowed.includes(VS[k]) ? { t: "n", v: excelSerial(d), z: "dd/mm/yyyy" } : "")),
-        l === 0 ? (isCell(n) ? "Chưa lấp đất" : "Chưa thi công") : STEPS[l - 1].name, r.at ? new Date(r.at).toLocaleString("vi-VN") : "", r.byName || ""]);
+        l === 0 ? noneTxt(n) : STEPS[l - 1].name, r.at ? new Date(r.at).toLocaleString("vi-VN") : "", r.byName || ""]);
     });
     const ws = X.utils.aoa_to_sheet(aoa);
     ws["!cols"] = [{ wch: P.geo.some((g) => g.t || g.u) ? 24 : 7 }, ...VS.map(() => ({ wch: 12 })), { wch: 16 }, { wch: 20 }, { wch: 22 }];
