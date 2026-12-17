@@ -50,6 +50,26 @@
   "file": "data/nk-cot1.json"
  },
  {
+  "id": "nk-d430",
+  "name": "Nhà kho – Dầm cao độ +4.300",
+  "file": "data/nk-d430.json"
+ },
+ {
+  "id": "nk-d565",
+  "name": "Nhà kho – Dầm sàn cao độ +5.650",
+  "file": "data/nk-d565.json"
+ },
+ {
+  "id": "nk-d750",
+  "name": "Nhà kho – Dầm sàn cao độ +7.500",
+  "file": "data/nk-d750.json"
+ },
+ {
+  "id": "nk-d882",
+  "name": "Nhà kho – Dầm mái cao độ +8.820",
+  "file": "data/nk-d882.json"
+ },
+ {
   "id": "nvp-mong",
   "name": "Nhà văn phòng – Móng",
   "file": "data/nvp-mong.json",
