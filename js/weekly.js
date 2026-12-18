@@ -208,7 +208,9 @@ export function initWeekly(ctx) {
   // Sau khi sửa hình vùng: thêm công tác chưa xong mới xuất hiện, bỏ công tác không còn cấu kiện nào trong vùng
   // Sắp xếp: theo thứ tự vùng, trong vùng theo thứ tự công tác; công tác tự nhập xếp cuối (giữ thứ tự thêm)
   function sortRows(d) {
-    const zi = (id) => d.zones.findIndex((q) => q.id === id), sk = (r) => (r.s == null ? 1000 : r.s);
+    // Thứ tự công tác theo trình tự của mặt bằng (prj.steps), giống mục Theo dõi — không theo số hiệu công tác
+    const ord = ctx.prjSteps(P()), zi = (id) => d.zones.findIndex((q) => q.id === id);
+    const sk = (r) => { if (r.s == null) return 1000; const i = ord.indexOf(r.s); return i < 0 ? 500 + r.s : i; };
     d.rows.sort((x, y) => zi(x.z) - zi(y.z) || sk(x) - sk(y));
   }
   function syncRows(d, z) {
@@ -447,6 +449,7 @@ export function initWeekly(ctx) {
     $("wkStart").value = W.start;
     $("wkRange").textContent = `${dm(curStart())} – ${dm(curEnd())}/${curEnd().slice(0, 4)}`;
     const ed = canEdit(), A = W.tab === "A", d = pageDoc(), dis = ed ? "" : " disabled";
+    if (d && d.rows) sortRows(d);
     document.querySelectorAll(".wked").forEach((b) => (b.hidden = !(ed && A)));
     if (!(ed && A) && W.tool) setTool(null);
     const asof = cutoff(), T = totals(asof);
@@ -722,6 +725,7 @@ export function initWeekly(ctx) {
   }
   function tableData(tab) {
     const A = tab === "A", d = A ? nxt() : cur(), asof = cutoff(), T = totals(asof), t2 = nxt().t2 || {};
+    if (d && d.rows) sortRows(d);
     const rows1 = [];
     d.zones.forEach((z) => {
       const rs = d.rows.filter((r) => r.z === z.id);
