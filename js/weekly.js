@@ -801,7 +801,7 @@ export function initWeekly(ctx) {
     const h2 = ["Công tác", "KL tổng", A ? "KLT lũy kế tuần trước" : "KLT lũy kế tuần này", A ? "% thi công lũy kế tuần trước" : "% thi công lũy kế tuần này", A ? "% kế hoạch tuần này" : "% kế hoạch tuần tới"];
     const h3 = ["Nội dung CBKT/ thiết bị", "Số lượng", "Ghi chú"];
     const rows1x = rows1.length ? rows1 : [{ cells: ["(chưa khoanh vùng)", "", "", "", ""] }];
-    const signNames = ["Kỹ thuật hiện trường", "Chỉ Huy Trưởng"];
+    const signNames = ["Chỉ Huy Trưởng"];  // bỏ mục "Kỹ thuật hiện trường" theo yêu cầu
     const SIGN_SPACE = Math.round(300 * u);
     // Ghi chú màu công tác dưới mặt bằng (khi bật Tô màu tiến độ)
     const legItems = W.colored ? [{ name: "Chưa thi công", color: "#ffffff" }].concat(ctx.prjSteps(prj).map((i) => ctx.STEPS[i])) : [];
@@ -901,8 +901,7 @@ export function initWeekly(ctx) {
     // tên người ký ngay dưới bảng, phía dưới chừa trống ít nhất SIGN_SPACE để ký
     const sy = Math.min(ly + gap * 2 + fs, dateY - SIGN_SPACE);
     c.fillStyle = "#111"; c.font = `bold ${Math.max(fs * 1.2, 40 * u)}px ${FONT}`; c.textAlign = "center"; c.textBaseline = "middle";
-    c.fillText(signNames[0], lx + B.leftW * 0.25, sy);
-    c.fillText(signNames[1], lx + B.leftW * 0.75, sy);
+    c.fillText(signNames[0], lx + B.leftW * 0.75, sy);
     c.fillStyle = "#2f4f8f"; c.font = `${Math.max(fs * 1.25, 42 * u)}px ${FONT}`; c.textAlign = "left";
     c.fillText(ctx.fmt(dateOf(tab)), lx + fs, dateY);
     return cv;
