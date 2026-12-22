@@ -1,7 +1,7 @@
 import { OWNER_EMAILS } from "./config.js";
-import { initWeekly } from "./weekly.js?v=20261218b";
-import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261218b";
-import { initModel3D } from "./model3d.js?v=20261218b";
+import { initWeekly } from "./weekly.js?v=20261222a";
+import { saveCanvas, savePdf, saveBlob } from "./save.js?v=20261222a";
+import { initModel3D } from "./model3d.js?v=20261222a";
 
 // ===================== Hằng số =====================
 const STEPS = [
@@ -24,10 +24,13 @@ const STEPS = [
   { name: "Lắp đặt hố ga",    color: "#00A3A3", slot: 6 },
   // Hố ga đúc sẵn tại bãi: làm song song, không phụ thuộc đào đất/bê tông lót (prj.parallel); lưu ở ô 4
   { name: "Hố ga đúc sẵn",    color: "#00B050", slot: 4 },
-  // Dầm sàn/dầm mái tầng trên (Nhà kho): Giàn giáo + Cốp pha (chỉ số 3) → Cốt thép → [Định vị bulong neo] → Đổ bê tông → Tháo giàn giáo + Cốp pha
+  // Dầm sàn/dầm mái tầng trên (Nhà kho): Giàn giáo (18) → Cốp pha (3) → Cốt thép → [Định vị bulong neo] → Đổ bê tông → Tháo giàn giáo + Cốp pha
   { name: "Định vị bulong neo",       color: "#7030A0", slot: 1 },
   { name: "Tháo giàn giáo + Cốp pha", color: "#2F5597", slot: 5 },
   { name: "Tháo giàn giáo + Cốp pha sàn", color: "#2F5597", slot: 5 },
+  // Giàn giáo tách riêng, làm trước Cốp pha (dầm: 18 → 3; ô sàn: 19 → 10)
+  { name: "Giàn giáo",     color: "#F4B183", slot: 0 },
+  { name: "Giàn giáo sàn", color: "#F4B183", slot: 0 },
 ];
 // Tên công tác có thể đặt riêng theo mặt bằng: prj.stepNames = {chỉ số: "tên"}
 const BASE_NAMES = STEPS.map((s) => s.name);
@@ -266,7 +269,7 @@ async function boot() {
     ALL_PROJECTS = await (await fetch("data/projects.json", { cache: "no-cache" })).json();
   } catch (e) { gate(`<div class="err">Không tải được danh sách mặt bằng.</div>`); return; }
   try {
-    be = await import("./backend.js?v=20261218b");
+    be = await import("./backend.js?v=20261222a");
   } catch (e) { gate(`<div class="err">Không tải được Firebase. Kiểm tra kết nối mạng.<br><small>${esc(e.message)}</small></div>`); return; }
 
   be.onUser((u) => {

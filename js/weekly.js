@@ -208,6 +208,8 @@ export function initWeekly(ctx) {
   // Sau khi sửa hình vùng: thêm công tác chưa xong mới xuất hiện, bỏ công tác không còn cấu kiện nào trong vùng
   // Sắp xếp: theo thứ tự vùng, trong vùng theo thứ tự công tác; công tác tự nhập xếp cuối (giữ thứ tự thêm)
   function sortRows(d) {
+    // tên cũ trước khi tách Giàn giáo khỏi Cốp pha
+    d.rows.forEach((r) => { if (r.s === 3 && r.n === "Giàn giáo + Cốp pha") r.n = "Cốp pha"; if (r.s === 10 && r.n === "Giàn giáo + Cốp pha sàn") r.n = "Cốp pha sàn"; });
     // Thứ tự công tác theo trình tự của mặt bằng (prj.steps), giống mục Theo dõi — không theo số hiệu công tác
     const ord = ctx.prjSteps(P()), zi = (id) => d.zones.findIndex((q) => q.id === id);
     const sk = (r) => { if (r.s == null) return 1000; const i = ord.indexOf(r.s); return i < 0 ? 500 + r.s : i; };
