@@ -148,6 +148,16 @@
   "excelSheet": "NhaXe"
  },
  {
+  "id": "nx-cocot",
+  "name": "Nhà xe – Cổ cột",
+  "file": "data/nx-cocot.json"
+ },
+ {
+  "id": "nx-dsan",
+  "name": "Nhà xe – Dầm sàn tầng 1",
+  "file": "data/nx-dsan.json"
+ },
+ {
   "id": "nsl-mong",
   "name": "Nhà sấy lạnh – Móng",
   "file": "data/nsl-mong.json",
