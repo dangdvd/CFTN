@@ -127,6 +127,21 @@
   "excelSheet": "NPT2"
  },
  {
+  "id": "npt2-cocot",
+  "name": "Nhà phụ trợ 2 – Cột từ móng đến tầng trệt",
+  "file": "data/npt2-cocot.json"
+ },
+ {
+  "id": "npt2-cot1",
+  "name": "Nhà phụ trợ 2 – Cột từ tầng trệt đến mái",
+  "file": "data/npt2-cot1.json"
+ },
+ {
+  "id": "npt2-dsan",
+  "name": "Nhà phụ trợ 2 – Dầm sàn trệt",
+  "file": "data/npt2-dsan.json"
+ },
+ {
   "id": "nx-mong",
   "name": "Nhà xe – Móng",
   "file": "data/nx-mong.json",
